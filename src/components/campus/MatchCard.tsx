@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   KeyRound,
   Loader2,
   Lock,
@@ -11,6 +13,7 @@ import {
   MapPin,
   MessageSquareText,
   QrCode,
+  ScanLine,
   ShieldCheck,
   ShieldX,
 } from "lucide-react";
@@ -85,13 +88,18 @@ export function HandoverPanel({ match }: { match: MatchView }) {
             <p className="mt-1 text-sm text-muted-foreground">Handed in by {match.finderName}.</p>
           )}
           {handover.pin && (
-            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-success/40 bg-background/80 px-3 py-1.5 text-xs">
-              <KeyRound className="size-3.5 text-success" aria-hidden />
-              <span className="text-muted-foreground">Handover PIN:</span>
-              <span className="font-mono text-base font-bold tracking-widest text-foreground">
-                {handover.pin}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <p className="inline-flex items-center gap-2 rounded-lg border border-success/40 bg-background/80 px-3 py-1.5 text-xs">
+                <KeyRound className="size-3.5 text-success" aria-hidden />
+                <span className="text-muted-foreground">Handover PIN:</span>
+                <span className="font-mono text-base font-bold tracking-widest text-foreground">
+                  {handover.pin}
+                </span>
+              </p>
+              <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
+                <ScanLine className="size-3" aria-hidden /> Campus SSO · Desk Pass Ready
               </span>
-            </p>
+            </div>
           )}
         </div>
         {qrUrl && (
@@ -200,6 +208,27 @@ function ReturnedControl({ match, clientId }: { match: MatchView; clientId: stri
           {mark.isPending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark as
           returned
         </Button>
+        {requiredPin && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!clientId || mark.isPending}
+            onClick={() => {
+              if (!clientId) return;
+              setPinInput(requiredPin);
+              mark.mutate({
+                data: {
+                  clientId,
+                  matchId: match.matchId,
+                  deviceHash: getDeviceFingerprint(),
+                  pin: requiredPin,
+                },
+              });
+            }}
+          >
+            <ScanLine className="size-4" aria-hidden /> Desk Scan · Verify &amp; Close
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -323,14 +352,51 @@ export function MatchCard({
             <SimulatedMessages notes={notes} />
           </>
         ) : locked ? (
-          <p className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm">
-            <ShieldX className="size-4 shrink-0 text-destructive" aria-hidden />
-            <span>
-              Locked after {MAX_VERIFY_ATTEMPTS} wrong attempts. Your report is still saved — bring
-              your student ID to the Security Office (Main Gate) help desk and staff can review your
-              claim in person.
-            </span>
-          </p>
+          <div className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm">
+            <div className="flex items-start gap-2">
+              <ShieldX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+              <div className="min-w-0 space-y-1">
+                <p className="font-semibold text-foreground">
+                  Routed to Campus Security Desk Review
+                </p>
+                <p className="text-muted-foreground">
+                  After {MAX_VERIFY_ATTEMPTS} failed attempts, automated unlock is paused to protect
+                  the item. Your report stays saved — visit the{" "}
+                  <span className="font-medium text-foreground">Security Office (Main Gate)</span>{" "}
+                  with your Student ID and Case Reference below.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/80 px-3 py-2">
+              <span className="font-mono text-xs">
+                Case Ref:{" "}
+                <strong className="tracking-wider">
+                  {match.matchId.slice(0, 8).toUpperCase()}
+                </strong>
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const ref = match.matchId.slice(0, 8).toUpperCase();
+                    try {
+                      await navigator.clipboard.writeText(ref);
+                      toast.success(`Case Ref ${ref} copied.`);
+                    } catch {
+                      toast.info(`Case Ref: ${ref}`);
+                    }
+                  }}
+                >
+                  <Copy className="size-3.5" aria-hidden /> Copy Ref
+                </Button>
+                <Button asChild size="sm" variant="secondary">
+                  <Link to="/help">Help Desk Info</Link>
+                </Button>
+              </div>
+            </div>
+          </div>
         ) : claimedByOther ? (
           <Badge variant="secondary">Already claimed by its verified owner</Badge>
         ) : (

@@ -88,7 +88,13 @@ export async function reportFound(input: {
     `Extracted ${attributeCount(attrs)} attributes → ${attrs.category}${attrs.brand ? ` · ${attrs.brand}` : ""}${attrs.primary_color ? ` · ${attrs.primary_color}` : ""} · ${attrs.distinctive_marks.length} distinctive marks (kept private).`,
   );
 
-  await log("Verifier Agent", "Generating security check from hidden details…", "running");
+  await log(
+    "Verifier Agent",
+    attrs.distinctive_marks.length === 0
+      ? "0 visible marks found — pivoting to contextual ownership questions (battery, accessories, pairing, or exact spot/time)…"
+      : "Generating security check from hidden details…",
+    "running",
+  );
   const questions = await questionAgent(input.image, attrs, input.note);
   const itemId = crypto.randomUUID();
   const { bytes, contentType } = dataUrlToBytes(input.image);

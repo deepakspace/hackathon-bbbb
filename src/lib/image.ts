@@ -7,6 +7,7 @@ export interface ImageSignals {
 
 export interface PreparedPhoto {
   dataUrl: string;
+  originalDataUrl?: string | undefined;
   signals: ImageSignals;
   piiLabels: string[];
 }
@@ -167,6 +168,7 @@ export async function prepareReportPhoto(
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
   let piiLabels: string[] = [];
+  let originalDataUrl: string | undefined;
   if (autoRedactPii) {
     const rawBoxes = await detectBrowserPiiBoxes(
       bitmap,
@@ -182,6 +184,7 @@ export async function prepareReportPhoto(
       w: b.w * scale,
       h: b.h * scale,
     }));
+    if (scaled.length > 0) originalDataUrl = canvas.toDataURL("image/jpeg", 0.72);
     for (const box of scaled) blurRegion(ctx, box);
     piiLabels = [...new Set(scaled.map((b) => b.label))];
   }
@@ -190,6 +193,7 @@ export async function prepareReportPhoto(
   const piiRedacted = piiLabels.length > 0;
   return {
     dataUrl: canvas.toDataURL("image/jpeg", 0.82),
+    ...(originalDataUrl ? { originalDataUrl } : {}),
     signals: { ...signals, piiRedacted },
     piiLabels,
   };

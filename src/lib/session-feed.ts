@@ -10,11 +10,46 @@ type CaptureWindow = { afterId: number; closedAt: number | null };
 
 let windows: CaptureWindow[] = [];
 let sessionIds = new Set<number>();
+let simulatedLogs: AgentLog[] = [];
 let hydrated = false;
 const listeners = new Set<() => void>();
 
 function notify() {
   for (const fn of listeners) fn();
+}
+
+export function appendSimulatedLog(entry: Omit<AgentLog, "id" | "createdAt">): AgentLog {
+  const id = -(simulatedLogs.length + 1);
+  const log: AgentLog = {
+    id,
+    ...entry,
+    createdAt: new Date().toISOString(),
+  };
+  simulatedLogs = [...simulatedLogs, log];
+  sessionIds.add(id);
+  notify();
+  return log;
+}
+
+export function clearSimulatedLogs() {
+  simulatedLogs = [];
+  for (const id of [...sessionIds]) {
+    if (id < 0) sessionIds.delete(id);
+  }
+  notify();
+}
+
+export function useSimulatedLogs(): AgentLog[] {
+  const [logs, setLogs] = useState<AgentLog[]>(() => simulatedLogs);
+  useEffect(() => {
+    setLogs(simulatedLogs);
+    const onChange = () => setLogs(simulatedLogs);
+    listeners.add(onChange);
+    return () => {
+      listeners.delete(onChange);
+    };
+  }, []);
+  return logs;
 }
 
 function hydrate() {
@@ -83,6 +118,7 @@ export function reconcileSessionLogs(logs: AgentLog[], now = Date.now()): Set<nu
 export function resetSessionFeedTracker() {
   windows = [];
   sessionIds = new Set();
+  simulatedLogs = [];
   hydrated = true;
   if (typeof window !== "undefined") {
     try {

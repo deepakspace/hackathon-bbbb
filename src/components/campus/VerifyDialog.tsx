@@ -114,14 +114,14 @@ export function VerifyDialog({
       if (res.data.attemptsLeft > 0) {
         say({
           from: "agent",
-          text: `Rejected ✗ Those answers don't match what I see on the item. Your report is still saved and you have ${res.data.attemptsLeft} attempt(s) left — take a moment to recall the detail, then try again.`,
+          text: `Rejected ✗ (Semantic match: ${res.data.confidence}%). Those answers don't match what I see on the item. Your report is still saved and you have ${res.data.attemptsLeft} attempt(s) left — take a moment to recall the detail, then try again.`,
           tone: "bad",
         });
         setPhase("retry");
       } else {
         say({
           from: "agent",
-          text: "Rejected ✗ This match is now locked to prevent fraud. Your report is still saved — bring your student ID to the Security Office (Main Gate) help desk and staff can review your claim in person.",
+          text: `Rejected ✗ (Semantic match: ${res.data.confidence}%). This match is now routed to Campus Security Desk review to prevent fraud. Bring your Student ID & Case Ref ${match.matchId.slice(0, 8).toUpperCase()} to the Security Office (Main Gate).`,
           tone: "bad",
         });
         setPhase("closed");
@@ -270,24 +270,30 @@ export function VerifyDialog({
               {phase === "verified" ? "See handover details" : "Close"}
             </Button>
           ) : (
-            <form onSubmit={onSend} className="flex gap-2">
-              <Input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Type your answer…"
-                aria-label="Your answer"
-                maxLength={200}
-                disabled={phase !== "asking"}
-                autoFocus
-              />
-              <Button
-                type="submit"
-                size="icon"
-                disabled={phase !== "asking" || !draft.trim() || proofBusy}
-                aria-label="Send answer"
-              >
-                <SendHorizontal />
-              </Button>
+            <form onSubmit={onSend} className="space-y-2">
+              <p className="text-[11px] text-muted-foreground">
+                Natural phrasing works — e.g. &ldquo;right bud missing tip&rdquo; matches
+                &ldquo;missing silicone tip on right earbud&rdquo;.
+              </p>
+              <div className="flex gap-2">
+                <Input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder="Type your answer…"
+                  aria-label="Your answer"
+                  maxLength={200}
+                  disabled={phase !== "asking"}
+                  autoFocus
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={phase !== "asking" || !draft.trim() || proofBusy}
+                  aria-label="Send answer"
+                >
+                  <SendHorizontal />
+                </Button>
+              </div>
             </form>
           )}
         </div>

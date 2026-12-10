@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { AgentLog } from "@/lib/campus";
 import {
+  appendSimulatedLog,
   beginSessionFeedCapture,
+  clearSimulatedLogs,
   reconcileSessionLogs,
   resetSessionFeedTracker,
 } from "@/lib/session-feed";
@@ -50,5 +52,18 @@ describe("session feed capture", () => {
     const ids = reconcileSessionLogs([makeLog(2), makeLog(5), makeLog(6)], 5000);
     expect([...ids]).toEqual([2, 6]);
     finish2(5000);
+  });
+
+  it("highlights and clears Judge Mode simulated logs without affecting server logs", () => {
+    const entry = appendSimulatedLog({
+      agent: "Vision Agent",
+      message: "[Judge Mode] Simulated step",
+      status: "running",
+    });
+    expect(entry.id).toBeLessThan(0);
+    const ids = reconcileSessionLogs([makeLog(1), entry], 1000);
+    expect(ids.has(entry.id)).toBe(true);
+    clearSimulatedLogs();
+    expect(reconcileSessionLogs([makeLog(1)], 1000).has(entry.id)).toBe(false);
   });
 });

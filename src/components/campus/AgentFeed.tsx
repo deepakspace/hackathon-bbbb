@@ -14,7 +14,12 @@ import { toast } from "sonner";
 
 import { resetMyDemo } from "@/lib/campus.functions";
 import { agentLogsQuery } from "@/lib/campus.queries";
-import { resetSessionFeedTracker, useSessionLogIds, useTrackAgentAction } from "@/lib/session-feed";
+import {
+  resetSessionFeedTracker,
+  useSessionLogIds,
+  useSimulatedLogs,
+  useTrackAgentAction,
+} from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 const AGENTS: { name: string; short: string; icon: LucideIcon; text: string; bg: string }[] = [
@@ -92,7 +97,9 @@ export function AgentFeed({
     },
     onError: () => toast.error("Could not reset the demo. Please try again."),
   });
-  const { data: logs } = useSuspenseQuery(agentLogsQuery);
+  const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
+  const simLogs = useSimulatedLogs();
+  const logs = [...serverLogs, ...simLogs];
   const sessionIds = useSessionLogIds(logs);
   const [scope, setScope] = useState<"all" | "mine">("all");
   const visibleLogs = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;

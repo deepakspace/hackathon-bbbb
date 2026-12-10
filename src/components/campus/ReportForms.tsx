@@ -75,6 +75,7 @@ function PhotoPicker({
   const redactId = useId();
   const errorId = useId();
   const [autoRedact, setAutoRedact] = useState(true);
+  const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ signals?: ImageSignals; piiLabels: string[] }>({
     piiLabels: [],
   });
@@ -86,6 +87,7 @@ function PhotoPicker({
     try {
       const prepared = await prepareReportPhoto(file, { autoRedactPii: autoRedact });
       const nextMeta = { signals: prepared.signals, piiLabels: prepared.piiLabels };
+      setOriginalUrl(prepared.originalDataUrl ?? prepared.dataUrl);
       setMeta(nextMeta);
       onMetadata?.(nextMeta);
       onChange(prepared.dataUrl);
@@ -96,6 +98,7 @@ function PhotoPicker({
   async function applyBlur(preset: "id-card" | "lockscreen") {
     if (!value) return;
     try {
+      if (!originalUrl) setOriginalUrl(value);
       const out = await applyPrivacyPresetBlur(value, preset);
       const nextSignals: ImageSignals = {
         hasExifCamera: meta.signals?.hasExifCamera ?? false,
@@ -171,6 +174,7 @@ function PhotoPicker({
               variant="secondary"
               className="absolute right-2 top-2 size-8"
               onClick={() => {
+                setOriginalUrl(null);
                 setMeta({ piiLabels: [] });
                 onMetadata?.({ piiLabels: [] });
                 onChange(null);
@@ -181,9 +185,59 @@ function PhotoPicker({
             </Button>
           </div>
           {meta.piiLabels.length > 0 ? (
-            <p className="text-xs text-success">
-              Privacy shield blurred: {meta.piiLabels.join(", ")}.
-            </p>
+            <div className="space-y-2 rounded-xl border border-success/30 bg-success/5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-success">
+                  Privacy shield blurred: {meta.piiLabels.join(", ")}
+                </p>
+                {originalUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMeta = {
+                        signals: {
+                          hasExifCamera: meta.signals?.hasExifCamera ?? false,
+                          softwareTag: meta.signals?.softwareTag ?? null,
+                          likelyScreenshot: meta.signals?.likelyScreenshot ?? false,
+                          piiRedacted: false,
+                        },
+                        piiLabels: [],
+                      };
+                      setMeta(nextMeta);
+                      onMetadata?.(nextMeta);
+                      onChange(originalUrl);
+                    }}
+                    className="text-[11px] font-medium text-muted-foreground underline hover:text-foreground"
+                  >
+                    Undo blur
+                  </button>
+                )}
+              </div>
+              {originalUrl && originalUrl !== value && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Before (local only)
+                    </p>
+                    <img
+                      src={originalUrl}
+                      alt="Original photo kept locally"
+                      className="h-20 w-full rounded-lg border border-border object-cover opacity-75"
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-success">
+                      After (sent to agents)
+                    </p>
+                    <img
+                      src={value}
+                      alt="Redacted photo sent to agents"
+                      className="h-20 w-full rounded-lg border border-success/40 object-cover"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">ID card or phone screen?</span>

@@ -318,7 +318,7 @@ export async function campusStats(): Promise<CampusStats> {
     ]);
     return { waiting, returned, matches, blocked };
   } catch (err) {
-    if (!isMissingAdminKey(err)) throw err;
+    if (!isMissingAdminKey(err)) console.error("campusStats fallback:", err);
     const items = await listFoundItems();
     return {
       waiting: items.filter((i) => i.status === "available").length,

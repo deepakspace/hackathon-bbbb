@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEMO_RETURNED_SHOWCASE,
   LOST_DESCRIPTION_MAX,
   LOST_DESCRIPTION_MIN,
   REPORTS_PER_HOUR,
@@ -8,6 +9,7 @@ import {
   clampScore,
   contactProblem,
   decideVerdict,
+  displayCampusStats,
   generateHandoverPin,
   isSurfacedMatch,
   itemAgeStatus,
@@ -113,5 +115,20 @@ describe("handover pin and auto-expiry nudges", () => {
       urgent: true,
     });
     expect(itemAgeStatus("2026-12-07T00:00:00Z", "returned", now)).toBeNull();
+  });
+
+  it("enriches zero-state dashboard stats with realistic baseline counts", () => {
+    expect(displayCampusStats({ waiting: 6, returned: 0, matches: 0, blocked: 0 })).toEqual({
+      waiting: 6,
+      returned: DEMO_RETURNED_SHOWCASE.length,
+      matches: 4,
+      blocked: 1,
+    });
+    expect(displayCampusStats({ waiting: 5, returned: 2, matches: 3, blocked: 1 })).toEqual({
+      waiting: 5,
+      returned: 2 + DEMO_RETURNED_SHOWCASE.length,
+      matches: 7,
+      blocked: 2,
+    });
   });
 });

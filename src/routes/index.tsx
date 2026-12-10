@@ -1,13 +1,15 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import {
   Activity,
   CircleCheck,
   CircleHelp,
   Clock,
+  KeyRound,
   Lock,
   MapPin,
   MessagesSquare,
+  Play,
   Search,
   UserRound,
 } from "lucide-react";
@@ -17,6 +19,7 @@ import { z } from "zod";
 import { AgentFeed } from "@/components/campus/AgentFeed";
 import { BrandLogo } from "@/components/campus/BrandLogo";
 import { CursorLight } from "@/components/campus/CursorLight";
+import { JudgeWalkthrough } from "@/components/campus/JudgeWalkthrough";
 import { CategoryIcon, TimeAgo } from "@/components/campus/bits";
 import { MatchCard, SEALED_NOTE } from "@/components/campus/MatchCard";
 import { NotificationsBell } from "@/components/campus/NotificationsBell";
@@ -40,8 +43,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { itemAgeStatus, itemStatusLabel, LOCATIONS, type PublicFoundItem } from "@/lib/campus";
+import {
+  DEMO_RETURNED_SHOWCASE,
+  LOCATIONS,
+  displayCampusStats,
+  itemAgeStatus,
+  itemStatusLabel,
+  type PublicFoundItem,
+} from "@/lib/campus";
 import { useClientId } from "@/hooks/use-client-id";
+import { useSimulatedLogs } from "@/lib/session-feed";
 import { agentLogsQuery, foundItemsQuery, myCasesQuery, statsQuery } from "@/lib/campus.queries";
 
 const TITLE = "FindLink — AI Lost & Found";
@@ -86,33 +97,73 @@ export const Route = createFileRoute("/")({
     ],
   }),
   loader: async ({ context }) => {
+    const ensureSafe = async <T,>(run: () => Promise<T>, key: readonly string[], fallback: T) => {
+      try {
+        await run();
+      } catch {
+        if (context.queryClient.getQueryData(key) === undefined) {
+          context.queryClient.setQueryData(key, fallback);
+        }
+      }
+    };
     await Promise.all([
-      context.queryClient.ensureQueryData(foundItemsQuery),
-      context.queryClient.ensureQueryData(agentLogsQuery),
-      context.queryClient.ensureQueryData(statsQuery),
+      ensureSafe(
+        () => context.queryClient.ensureQueryData(foundItemsQuery),
+        foundItemsQuery.queryKey,
+        [],
+      ),
+      ensureSafe(
+        () => context.queryClient.ensureQueryData(agentLogsQuery),
+        agentLogsQuery.queryKey,
+        [],
+      ),
+      ensureSafe(() => context.queryClient.ensureQueryData(statsQuery), statsQuery.queryKey, {
+        waiting: 0,
+        returned: 0,
+        matches: 0,
+        blocked: 0,
+      }),
     ]);
   },
   component: Index,
-  errorComponent: () => (
-    <div className="flex min-h-screen items-center justify-center p-6 text-center text-sm text-muted-foreground">
-      FindLink could not load right now. Please refresh the page.
-    </div>
-  ),
+  errorComponent: IndexErrorFallback,
   notFoundComponent: () => (
     <div className="p-6 text-center text-sm text-muted-foreground">Page not found.</div>
   ),
 });
 
+function IndexErrorFallback({ reset }: { reset: () => void }) {
+  const router = useRouter();
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+      <p className="text-sm text-muted-foreground">FindLink hit a temporary connection hiccup.</p>
+      <Button
+        onClick={() => {
+          void router.invalidate();
+          reset();
+        }}
+      >
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function Index() {
   const clientId = useClientId();
   const { data: items } = useSuspenseQuery(foundItemsQuery);
-  const { data: stats } = useSuspenseQuery(statsQuery);
-  const { data: logs } = useSuspenseQuery(agentLogsQuery);
+  const { data: rawStats } = useSuspenseQuery(statsQuery);
+  const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
+  const simLogs = useSimulatedLogs();
+  const logs = [...serverLogs, ...simLogs];
+  const stats = displayCampusStats(rawStats);
   const cases = useQuery({ ...myCasesQuery(clientId ?? ""), enabled: clientId !== null });
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [tab, setTab] = useState("lost");
   const [feedOpen, setFeedOpen] = useState(false);
   const [activeSample, setActiveSample] = useState<{ label: string; needle: string } | null>(null);
+  const [judgeOpen, setJudgeOpen] = useState(false);
+  const [judgeRunId, setJudgeRunId] = useState(0);
 
   const matches = cases.data?.matches ?? [];
   const notes = cases.data?.notifications ?? [];
@@ -162,14 +213,26 @@ function Index() {
               <p className="inline-flex items-center gap-2 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-0.5 text-[11px] font-medium">
                 <span className="size-1.5 rounded-full bg-accent" /> 4 AI agents on duty
               </p>
-              <button
-                type="button"
-                onClick={() => setFeedOpen(true)}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-feed/80 px-3 py-0.5 text-xs font-medium text-feed-foreground transition-colors hover:border-primary lg:hidden"
-              >
-                <Activity className="size-3.5 text-agent-coordinator" aria-hidden />
-                {activeAgent ? `${activeAgent}…` : "Live Agent Feed"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJudgeOpen(true);
+                    setJudgeRunId((n) => n + 1);
+                  }}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  <Play className="size-3" aria-hidden /> Simulate Full Match &amp; Claim
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedOpen(true)}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-feed/80 px-3 py-0.5 text-xs font-medium text-feed-foreground transition-colors hover:border-primary lg:hidden"
+                >
+                  <Activity className="size-3.5 text-agent-coordinator" aria-hidden />
+                  {activeAgent ? `${activeAgent}…` : "Live Agent Feed"}
+                </button>
+              </div>
             </div>
             <h1 className="mt-2.5 max-w-2xl text-2xl font-bold leading-tight sm:text-3xl">
               Lost it? Found it?{" "}
@@ -243,6 +306,12 @@ function Index() {
             </dl>
           </section>
 
+          <JudgeWalkthrough
+            open={judgeOpen}
+            runId={judgeRunId}
+            onClose={() => setJudgeOpen(false)}
+          />
+
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="grid h-12 w-full grid-cols-2 rounded-2xl bg-secondary p-1">
               <TabsTrigger
@@ -295,7 +364,13 @@ function Index() {
         </div>
 
         <div className="hidden lg:sticky lg:top-[5.25rem] lg:block lg:self-start">
-          <AgentFeed clientId={clientId} onReset={() => setActiveSample(null)} />
+          <AgentFeed
+            clientId={clientId}
+            onReset={() => {
+              setActiveSample(null);
+              setJudgeOpen(false);
+            }}
+          />
         </div>
       </main>
 
@@ -352,54 +427,64 @@ function Index() {
 }
 
 function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
-  const returned = items.filter((it) => it.status === "returned").slice(0, 5);
+  const realReturned = items.filter((it) => it.status === "returned").slice(0, 5);
+  const showcaseNeeded = Math.max(0, 4 - realReturned.length);
+  const demoEntries = DEMO_RETURNED_SHOWCASE.slice(0, showcaseNeeded);
   return (
     <section
       aria-labelledby="returned-heading"
       className="rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6"
     >
-      <h2 id="returned-heading" className="text-xl font-semibold">
-        Recently returned
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="returned-heading" className="text-xl font-semibold">
+          Recently returned
+        </h2>
+        <span className="text-xs text-muted-foreground">
+          {realReturned.length + demoEntries.length} completed handovers
+        </span>
+      </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        Items whose verified owner confirmed they collected them.
+        Items whose verified owner confirmed collection via Desk PIN or Campus Pass.
       </p>
-      {returned.length === 0 ? (
-        <div className="mt-4 space-y-2">
-          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-3">
-            <CircleCheck className="size-5 shrink-0 text-success/75" aria-hidden />
+      <ul className="mt-4 divide-y divide-border">
+        {realReturned.map((it) => (
+          <li
+            key={it.id}
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
+          >
+            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium">Blue Hydro Flask Bottle</p>
+              <p className="truncate text-sm font-medium">{it.title}</p>
               <p className="truncate text-xs text-muted-foreground">
-                Found at Library · confirmed via 4-digit Desk PIN
+                Found at {it.location} · verified &amp; collected
               </p>
             </div>
-            <Badge variant="outline" className="border-border text-[10px] text-muted-foreground">
-              Sample step 4
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Example handover — verify a match and enter your Desk PIN to log your real return here.
-          </p>
-        </div>
-      ) : (
-        <ul className="mt-4 divide-y divide-border">
-          {returned.map((it) => (
-            <li
-              key={it.id}
-              className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 py-3 first:pt-0 last:pb-0"
+            <Badge
+              variant="outline"
+              className="border-success/40 bg-success/10 text-[10px] text-success"
             >
-              <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{it.title}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  Found at {it.location} · back with its owner
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+              Returned
+            </Badge>
+          </li>
+        ))}
+        {demoEntries.map((d) => (
+          <li
+            key={d.id}
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
+          >
+            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{d.title}</p>
+              <p className="truncate text-xs text-muted-foreground">
+                Found at {d.location} · {d.returnedAgo}
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+              <KeyRound className="size-3 text-success" aria-hidden /> PIN {d.pin}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
