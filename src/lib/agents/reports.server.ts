@@ -15,6 +15,12 @@ import {
   toJson,
   toPublicItem,
 } from "./records.server";
+import {
+  bytesToDataUrl,
+  mergeServerImageSignals,
+  redactTextPii,
+  stripImageMetadata,
+} from "./image-sanitization.server";
 import { questionAgent } from "./verifier.server";
 import { attributeCount, readAttributes, visionAgent } from "./vision.server";
 
@@ -32,6 +38,13 @@ export async function reportFound(input: {
   finderContact: string;
   imageSignals?: ImageSignals | undefined;
 }) {
+  const decoded = dataUrlToBytes(input.image);
+  const effectiveSignals = mergeServerImageSignals(decoded.bytes, input.imageSignals);
+  const sanitized = stripImageMetadata(decoded.bytes);
+  const safeImageUrl = sanitized.stripped
+    ? bytesToDataUrl(sanitized.bytes, decoded.contentType)
+    : input.image;
+
   await assertCanReport(input.clientId);
   await log(
     "Vision Agent",
@@ -39,12 +52,12 @@ export async function reportFound(input: {
     "running",
   );
   if (
-    input.imageSignals?.softwareTag &&
-    AI_TOOL_TAGS.some((t) => input.imageSignals?.softwareTag?.includes(t))
+    effectiveSignals.softwareTag &&
+    AI_TOOL_TAGS.some((t) => effectiveSignals.softwareTag?.includes(t))
   ) {
     await log(
       "Vision Agent",
-      `Blocked upload — detected AI generator metadata (${input.imageSignals.softwareTag}).`,
+      `Blocked upload — detected AI generator metadata (${effectiveSignals.softwareTag}).`,
       "error",
     );
     throw new AgentFailure(
@@ -53,11 +66,11 @@ export async function reportFound(input: {
   }
   const attrs = await visionAgent({
     kind: "found",
-    image: input.image,
+    image: safeImageUrl,
     note: input.note,
     location: input.location,
     when: input.foundAt,
-    imageSignals: input.imageSignals,
+    imageSignals: effectiveSignals,
   });
   if (attrs.authenticity === "ai_generated" || attrs.authenticity === "stock_or_web") {
     await log(
@@ -69,20 +82,29 @@ export async function reportFound(input: {
       "This looks like a stock photo or AI-generated image rather than a real photo of a found item. Please take a real photo of the item.",
     );
   }
-  const piiRedacted = Boolean(attrs.pii_detected || input.imageSignals?.piiRedacted);
+  const clientRedacted = Boolean(effectiveSignals.piiRedacted);
+  const unredactedPii = Boolean(attrs.pii_detected && !clientRedacted);
+  const piiRedacted = Boolean(attrs.pii_detected || clientRedacted);
   const piiTypes = attrs.pii_types ?? [];
-  if (piiRedacted) {
+  if (unredactedPii) {
     await log(
       "Vision Agent",
-      `PII auto-redacted by Vision Agent (${piiTypes.join(", ") || "sensitive details"}) before sealing.`,
+      `Sensitive PII (${piiTypes.join(", ") || "ID/face details"}) detected server-side — raw unredacted photo withheld from storage; EXIF stripped & attributes sealed.`,
     );
-  } else if (attrs.authenticity === "screenshot" || input.imageSignals?.likelyScreenshot) {
+  } else if (piiRedacted) {
+    await log(
+      "Vision Agent",
+      `PII redacted & EXIF stripped server-side (${piiTypes.join(", ") || "sensitive details"}) before sealing.`,
+    );
+  } else if (attrs.authenticity === "screenshot" || effectiveSignals.likelyScreenshot) {
     await log(
       "Vision Agent",
       "Authenticity check: screenshot detected — noted for Verifier Agent.",
       "warn",
     );
   }
+  const safeTitle = redactTextPii(attrs.title);
+  const safePublicDescription = redactTextPii(attrs.public_description);
   await log(
     "Vision Agent",
     `Extracted ${attributeCount(attrs)} attributes → ${attrs.category}${attrs.brand ? ` · ${attrs.brand}` : ""}${attrs.primary_color ? ` · ${attrs.primary_color}` : ""} · ${attrs.distinctive_marks.length} distinctive marks (kept private).`,
@@ -95,25 +117,29 @@ export async function reportFound(input: {
       : "Generating security check from hidden details…",
     "running",
   );
-  const questions = await questionAgent(input.image, attrs, input.note);
+  const questions = await questionAgent(safeImageUrl, attrs, input.note);
   const itemId = crypto.randomUUID();
-  const { bytes, contentType } = dataUrlToBytes(input.image);
-  const path = `${itemId}.${contentType.includes("png") ? "png" : "jpg"}`;
-  const up = await supabaseAdmin.storage.from(BUCKET).upload(path, bytes, { contentType });
-  if (up.error) {
-    console.error("photo upload failed", up.error.message);
-    throw new AgentFailure("The photo could not be saved. Please try again.");
+  let path: string | null = null;
+  if (!unredactedPii) {
+    path = `${itemId}.${decoded.contentType.includes("png") ? "png" : "jpg"}`;
+    const up = await supabaseAdmin.storage
+      .from(BUCKET)
+      .upload(path, sanitized.bytes, { contentType: decoded.contentType });
+    if (up.error) {
+      console.error("photo upload failed", up.error.message);
+      throw new AgentFailure("The photo could not be saved. Please try again.");
+    }
   }
 
   const { data: row, error } = await supabaseAdmin
     .from("found_items")
     .insert({
       id: itemId,
-      title: attrs.title,
+      title: safeTitle,
       category: attrs.category,
       brand: attrs.brand || null,
       primary_color: attrs.primary_color || null,
-      public_description: attrs.public_description,
+      public_description: safePublicDescription,
       location: input.location,
       found_at: input.foundAt,
     })
@@ -133,7 +159,7 @@ export async function reportFound(input: {
   if (sec.error) throw new Error(sec.error.message);
   await log(
     "Verifier Agent",
-    `${QUESTION_COUNT} secret questions sealed for "${attrs.title}". Photo hidden from public view.`,
+    `${QUESTION_COUNT} secret questions sealed for "${safeTitle}". Photo hidden from public view.`,
   );
 
   // Reverse matching: does this found item answer an open lost report?
@@ -146,12 +172,12 @@ export async function reportFound(input: {
   if (open && open.length > 0) {
     await log(
       "Matcher Agent",
-      `Checking "${attrs.title}" against ${open.length} open lost report(s)…`,
+      `Checking "${safeTitle}" against ${open.length} open lost report(s)…`,
       "running",
     );
     const foundSide: FoundSide = {
       id: itemId,
-      title: attrs.title,
+      title: safeTitle,
       category: attrs.category,
       brand: attrs.brand || null,
       primaryColor: attrs.primary_color || null,
@@ -237,21 +263,31 @@ export async function reportLost(input: {
   ownerContact: string;
   imageSignals?: ImageSignals | undefined;
 }) {
+  let safeLostImage: string | null = null;
+  let lostSignals = input.imageSignals;
+  if (input.image) {
+    const decoded = dataUrlToBytes(input.image);
+    lostSignals = mergeServerImageSignals(decoded.bytes, input.imageSignals);
+    const sanitized = stripImageMetadata(decoded.bytes);
+    safeLostImage = sanitized.stripped
+      ? bytesToDataUrl(sanitized.bytes, decoded.contentType)
+      : input.image;
+  }
   await assertCanReport(input.clientId);
   await log(
     "Vision Agent",
-    `New LOST report near ${input.location}. Reading ${input.image ? "photo and description" : "description"}…`,
+    `New LOST report near ${input.location}. Reading ${safeLostImage ? "photo and description" : "description"}…`,
     "running",
   );
   const attrs = await visionAgent({
     kind: "lost",
-    image: input.image,
+    image: safeLostImage,
     note: input.description,
     location: input.location,
     when: input.lostAt,
-    imageSignals: input.imageSignals,
+    imageSignals: lostSignals,
   });
-  const piiRedacted = Boolean(attrs.pii_detected || input.imageSignals?.piiRedacted);
+  const piiRedacted = Boolean(attrs.pii_detected || lostSignals?.piiRedacted);
   const piiTypes = attrs.pii_types ?? [];
   if (piiRedacted) {
     await log(

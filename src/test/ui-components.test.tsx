@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,8 @@ const { MatchCard } = await import("@/components/campus/MatchCard");
 const { RecentlyReturned } = await import("@/components/campus/RecentlyReturned");
 const { SubpageHeader } = await import("@/components/campus/SubpageHeader");
 const { JudgeWalkthrough } = await import("@/components/campus/JudgeWalkthrough");
-const { useSessionLogIds } = await import("@/lib/session-feed");
+const { setSimulatedStats, clearSimulatedLogs, useSessionLogIds } =
+  await import("@/lib/session-feed");
 
 function wrap(node: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -195,16 +196,20 @@ describe("Campus UI components & accessibility", () => {
     );
   });
 
-  it("switches AgentFeed cleanly into controlled My Run mode and shows seeded returns", () => {
+  it("switches AgentFeed cleanly into controlled My Run mode and distinguishes seeded vs run returns", () => {
+    clearSimulatedLogs();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(["agent-logs"], []);
     const onScopeChange = vi.fn();
-    render(
+    const { container } = render(
       <QueryClientProvider client={qc}>
         <AgentFeed clientId="client-1" scope="mine" onScopeChange={onScopeChange} />
+        <FoundForm clientId="client-1" />
         <RecentlyReturned items={[]} />
       </QueryClientProvider>,
     );
+    expect(container.querySelectorAll('input[type="file"]').length).toBe(1);
+    expect(screen.getByRole("button", { name: /Upload or take photo/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /My Run \(/ })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -212,5 +217,14 @@ describe("Campus UI components & accessibility", () => {
     fireEvent.click(screen.getByRole("button", { name: "All Demo Activity" }));
     expect(onScopeChange).toHaveBeenCalledWith("all");
     expect(screen.getByText("Hydro Flask insulated bottle (Navy)")).toBeInTheDocument();
+    expect(screen.getAllByText("Sample · Returned").length).toBeGreaterThanOrEqual(2);
+
+    act(() => {
+      setSimulatedStats({ returned: 1 });
+    });
+    expect(screen.getByText("This run · Returned")).toBeInTheDocument();
+    act(() => {
+      clearSimulatedLogs();
+    });
   });
 });

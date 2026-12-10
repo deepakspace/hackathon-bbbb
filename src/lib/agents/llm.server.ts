@@ -4,6 +4,7 @@ import type { z } from "zod";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { AgentName, LogStatus } from "../campus";
+import { redactTextPii } from "./image-sanitization.server";
 
 const MODEL = "google/gemini-3.8-flash";
 
@@ -12,7 +13,10 @@ export class AgentFailure extends Error {}
 
 /** Public feed entry: never pass hidden details or answers. */
 export async function log(agent: AgentName, message: string, status: LogStatus = "success") {
-  const { error } = await supabaseAdmin.from("agent_logs").insert({ agent, message, status });
+  const safeMessage = redactTextPii(message);
+  const { error } = await supabaseAdmin
+    .from("agent_logs")
+    .insert({ agent, message: safeMessage, status });
   if (error) console.error("agent log failed", error.message);
 }
 

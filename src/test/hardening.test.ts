@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { ITEM_COOLDOWN_ATTEMPTS } from "@/lib/campus";
 import {
+  mergeServerImageSignals,
+  redactTextPii,
+  stripImageMetadata,
+} from "@/lib/agents/image-sanitization.server";
+import {
   assertActorAllowed,
   assertItemCooldownClear,
   maybeTriggerItemCooldown,
@@ -34,6 +39,45 @@ describe("image fraud metadata signals", () => {
     expect(inspectImageBytes(encoder.encode("PNG"), "Screenshot_2026.png").likelyScreenshot).toBe(
       true,
     );
+  });
+
+  it("strips JPEG APP1 EXIF and PNG metadata chunks server-side", () => {
+    // Minimal JPEG: SOI (FF D8) + APP1 EXIF "GPS" (FF E1 00 07 EXIF\0) + SOS (FF DA 00 02) + EOI (FF D9)
+    const jpegWithExif = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe1, 0x00, 0x07, 0x45, 0x58, 0x49, 0x46, 0x00, 0xff, 0xda, 0x00, 0x02,
+      0xaa, 0xff, 0xd9,
+    ]);
+    const cleanJpeg = stripImageMetadata(jpegWithExif);
+    expect(cleanJpeg.stripped).toBe(true);
+    expect(cleanJpeg.bytes).toEqual(
+      new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xaa, 0xff, 0xd9]),
+    );
+
+    // Minimal PNG: sig + 0-byte tEXt chunk + 0-byte IEND chunk
+    const pngWithText = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x74, 0x45, 0x58,
+      0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0x00, 0x00,
+      0x00, 0x00,
+    ]);
+    const cleanPng = stripImageMetadata(pngWithText);
+    expect(cleanPng.stripped).toBe(true);
+    expect(cleanPng.bytes.length).toBe(20);
+  });
+
+  it("re-detects spoofed AI tags from bytes and scrubs PII from public text server-side", () => {
+    const encoder = new TextEncoder();
+    const raw = encoder.encode("Midjourney render 2026");
+    const signals = mergeServerImageSignals(raw, {
+      hasExifCamera: false,
+      softwareTag: null,
+      likelyScreenshot: false,
+    });
+    expect(signals.softwareTag).toBe("Midjourney");
+
+    const cleaned = redactTextPii("Student ID 20234721 call +91 98765 43210 or riya@campus.edu");
+    expect(cleaned).not.toContain("20234721");
+    expect(cleaned).not.toContain("98765");
+    expect(cleaned).not.toContain("riya@campus.edu");
   });
 });
 

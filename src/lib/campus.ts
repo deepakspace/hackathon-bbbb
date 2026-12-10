@@ -251,12 +251,15 @@ export const BASELINE_CAMPUS_STATS = {
   blocked: 2,
 } as const;
 
-export function displayCampusStats(stats: CampusStats): CampusStats {
+export function displayCampusStats(
+  stats: CampusStats,
+  simulated?: Partial<Pick<CampusStats, "returned" | "matches" | "blocked">>,
+): CampusStats {
   return {
     waiting: stats.waiting,
-    returned: stats.returned + BASELINE_CAMPUS_STATS.returned,
-    matches: stats.matches + BASELINE_CAMPUS_STATS.matches,
-    blocked: stats.blocked + BASELINE_CAMPUS_STATS.blocked,
+    returned: stats.returned + BASELINE_CAMPUS_STATS.returned + (simulated?.returned ?? 0),
+    matches: stats.matches + BASELINE_CAMPUS_STATS.matches + (simulated?.matches ?? 0),
+    blocked: stats.blocked + BASELINE_CAMPUS_STATS.blocked + (simulated?.blocked ?? 0),
   };
 }
 

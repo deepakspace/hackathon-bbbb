@@ -119,17 +119,22 @@ describe("handover pin and auto-expiry nudges", () => {
 });
 
 describe("pre-seeded campus proof metrics and showcase returns", () => {
-  it("merges pre-seeded proof counters with live database stats", () => {
+  it("merges pre-seeded proof counters with live database stats and simulated runs", () => {
     expect(displayCampusStats({ waiting: 0, returned: 0, matches: 0, blocked: 0 })).toEqual({
       waiting: 0,
       returned: 3,
       matches: 4,
       blocked: 2,
     });
-    expect(displayCampusStats({ waiting: 5, returned: 2, matches: 1, blocked: 1 })).toEqual({
+    expect(
+      displayCampusStats(
+        { waiting: 5, returned: 2, matches: 1, blocked: 1 },
+        { matches: 1, returned: 1 },
+      ),
+    ).toEqual({
       waiting: 5,
-      returned: 5,
-      matches: 5,
+      returned: 6,
+      matches: 6,
       blocked: 3,
     });
   });

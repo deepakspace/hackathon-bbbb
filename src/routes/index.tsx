@@ -24,9 +24,9 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClientId } from "@/hooks/use-client-id";
-import { displayCampusStats } from "@/lib/campus";
+import { BASELINE_CAMPUS_STATS, displayCampusStats } from "@/lib/campus";
 import { agentLogsQuery, foundItemsQuery, myCasesQuery, statsQuery } from "@/lib/campus.queries";
-import { useSimulatedLogs } from "@/lib/session-feed";
+import { useSimulatedLogs, useSimulatedStats } from "@/lib/session-feed";
 
 const TITLE = "FindLink — AI Lost & Found";
 const DESCRIPTION =
@@ -130,6 +130,7 @@ function Index() {
   const { data: stats } = useSuspenseQuery(statsQuery);
   const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
   const simLogs = useSimulatedLogs();
+  const simStats = useSimulatedStats();
   const logs = useMemo(() => [...serverLogs, ...simLogs], [serverLogs, simLogs]);
   const cases = useQuery({ ...myCasesQuery(clientId ?? ""), enabled: clientId !== null });
   const [verifyId, setVerifyId] = useState<string | null>(null);
@@ -140,7 +141,7 @@ function Index() {
   const [judgeOpen, setJudgeOpen] = useState(false);
   const [judgeRunId, setJudgeRunId] = useState(0);
 
-  const shownStats = displayCampusStats(stats);
+  const shownStats = displayCampusStats(stats, simStats);
 
   const matches = cases.data?.matches ?? [];
   const notes = cases.data?.notifications ?? [];
@@ -286,10 +287,35 @@ function Index() {
           <section aria-label="Live numbers">
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
-                { label: "Waiting for owner", value: shownStats.waiting },
-                { label: "Returned", value: shownStats.returned },
-                { label: "Matches found", value: shownStats.matches },
-                { label: "Suspicious claims blocked", value: shownStats.blocked },
+                {
+                  label: "Waiting for owner",
+                  value: shownStats.waiting,
+                  sub: "Live open items",
+                },
+                {
+                  label: "Returned",
+                  value: shownStats.returned,
+                  sub:
+                    stats.returned + simStats.returned > 0
+                      ? `${BASELINE_CAMPUS_STATS.returned} seeded · +${stats.returned + simStats.returned} active`
+                      : `Includes ${BASELINE_CAMPUS_STATS.returned} seeded`,
+                },
+                {
+                  label: "Matches found",
+                  value: shownStats.matches,
+                  sub:
+                    stats.matches + simStats.matches > 0
+                      ? `${BASELINE_CAMPUS_STATS.matches} seeded · +${stats.matches + simStats.matches} active`
+                      : `Includes ${BASELINE_CAMPUS_STATS.matches} seeded`,
+                },
+                {
+                  label: "Suspicious claims blocked",
+                  value: shownStats.blocked,
+                  sub:
+                    stats.blocked + simStats.blocked > 0
+                      ? `${BASELINE_CAMPUS_STATS.blocked} seeded · +${stats.blocked + simStats.blocked} active`
+                      : `Includes ${BASELINE_CAMPUS_STATS.blocked} seeded`,
+                },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -303,6 +329,7 @@ function Index() {
                     {s.value}
                   </dd>
                   <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                  <p className="mt-0.5 text-[10px] text-muted-foreground/85">{s.sub}</p>
                 </div>
               ))}
             </dl>

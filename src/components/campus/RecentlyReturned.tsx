@@ -2,14 +2,40 @@ import { CircleCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { DEMO_RETURNED_SHOWCASE, type PublicFoundItem } from "@/lib/campus";
+import { useSimulatedStats } from "@/lib/session-feed";
 
+type ReturnRow = PublicFoundItem & { source: "run" | "live" | "sample" };
+
+/** Displays verified item returns, clearly distinguishing live/active runs from seeded samples. */
 export function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
-  const liveReturned = items.filter((it) => it.status === "returned");
+  const sim = useSimulatedStats();
+  const liveReturned: ReturnRow[] = items
+    .filter((it) => it.status === "returned")
+    .map((it) => ({ ...it, source: "live" }));
   const liveIds = new Set(liveReturned.map((it) => it.id));
-  const returned = [
-    ...liveReturned,
-    ...DEMO_RETURNED_SHOWCASE.filter((it) => !liveIds.has(it.id)),
-  ].slice(0, 5);
+
+  const runRow: ReturnRow[] =
+    sim.returned > 0
+      ? [
+          {
+            id: "judge-run-return",
+            title: "Black boAt earbuds case",
+            category: "Earbuds",
+            brand: "boAt",
+            primaryColor: "Black",
+            publicDescription: "Verified via Desk PIN 4829 in interactive Judge Mode.",
+            location: "Canteen",
+            foundAt: new Date().toISOString(),
+            status: "returned",
+            source: "run",
+          },
+        ]
+      : [];
+
+  const sampleRows: ReturnRow[] = DEMO_RETURNED_SHOWCASE.filter((it) => !liveIds.has(it.id)).map(
+    (it) => ({ ...it, source: "sample" }),
+  );
+  const returned = [...runRow, ...liveReturned, ...sampleRows].slice(0, 5);
 
   return (
     <section
@@ -21,7 +47,7 @@ export function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
           Recently returned
         </h2>
         <span className="text-xs text-muted-foreground">
-          {returned.length} {returned.length === 1 ? "completed return" : "completed returns"}
+          {liveReturned.length + sim.returned} active · {sampleRows.length} seeded examples
         </span>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -42,9 +68,17 @@ export function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
             </div>
             <Badge
               variant="outline"
-              className="border-success/40 bg-success/10 text-[10px] text-success"
+              className={
+                it.source === "sample"
+                  ? "border-border bg-muted/60 text-[10px] text-muted-foreground"
+                  : "border-success/40 bg-success/10 text-[10px] text-success"
+              }
             >
-              Returned
+              {it.source === "run"
+                ? "This run · Returned"
+                : it.source === "sample"
+                  ? "Sample · Returned"
+                  : "Verified Return"}
             </Badge>
           </li>
         ))}

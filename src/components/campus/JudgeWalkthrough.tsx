@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { appendSimulatedLog, clearSimulatedLogs } from "@/lib/session-feed";
+import { appendSimulatedLog, clearSimulatedLogs, setSimulatedStats } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 import { VerifiedHandoverPass } from "./HandoverPanel";
@@ -117,6 +117,7 @@ export function JudgeWalkthrough({
         status: "running",
       });
       setStep(2);
+      setSimulatedStats({ matches: 1 });
     });
 
     schedule(4200, () => {
@@ -155,6 +156,7 @@ export function JudgeWalkthrough({
         status: "success",
       });
       setDone(true);
+      setSimulatedStats({ matches: 1, returned: 1 });
     });
 
     return () => {

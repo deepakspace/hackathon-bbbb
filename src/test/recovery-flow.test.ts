@@ -20,6 +20,7 @@ const model = vi.hoisted(() => ({
   confidence: 88,
   calls: [] as string[],
   fail: null as Error | null,
+  piiDetected: false,
 }));
 
 vi.mock("@/lib/agents/llm.server", async (original) => {
@@ -30,15 +31,29 @@ vi.mock("@/lib/agents/llm.server", async (original) => {
     const text = call.parts.map((p) => p.text ?? "").join("\n");
     switch (call.name) {
       case "item_attributes":
-        return {
-          title: "Black boAt earbuds case",
-          category: "Earbuds",
-          brand: "boAt",
-          primary_color: "Black",
-          distinctive_marks: ["red heart sticker", "initials RK"],
-          public_description: "A black earbuds case handed in on campus.",
-          private_details: "Red heart sticker on the lid and the initials RK inside.",
-        };
+        return model.piiDetected
+          ? {
+              title: "Student ID Card 20234721",
+              category: "ID Card",
+              brand: "",
+              primary_color: "Blue",
+              distinctive_marks: ["lanyard", "20234721"],
+              public_description: "Student ID handed in; contact riya@campus.edu or 9876543210.",
+              private_details: "Student ID card.",
+              authenticity: "authentic",
+              authenticity_note: "Camera photo",
+              pii_detected: true,
+              pii_types: ["ID number"],
+            }
+          : {
+              title: "Black boAt earbuds case",
+              category: "Earbuds",
+              brand: "boAt",
+              primary_color: "Black",
+              distinctive_marks: ["red heart sticker", "initials RK"],
+              public_description: "A black earbuds case handed in on campus.",
+              private_details: "Red heart sticker on the lid and the initials RK inside.",
+            };
       case "secret_questions":
         return {
           questions: [
@@ -135,6 +150,7 @@ beforeEach(() => {
   model.confidence = 88;
   model.calls = [];
   model.fail = null;
+  model.piiDetected = false;
 });
 
 describe("recovery flow, start to finish", () => {
@@ -351,6 +367,47 @@ describe("fraud and failure cases", () => {
     });
     const thirdMatch = thirdReport.matches[0];
     if (!thirdMatch) throw new Error("expected third match");
-    await expect(startVerification(thirdMatch.matchId, thirdVisitor)).rejects.toThrow("cooldown");
+    expect(thirdMatch).toBeDefined();
+    await expect(startVerification(thirdMatch!.matchId, thirdVisitor)).rejects.toThrow("cooldown");
+  });
+
+  it("blocks spoofed AI image bytes server-side and withholds unredacted PII photos + text leaks", async () => {
+    const midjourneyBytes = new TextEncoder().encode("Midjourney AI render v6");
+    const spoofedB64 = btoa(String.fromCharCode(...midjourneyBytes));
+    await expect(
+      reportFound({
+        clientId: finder,
+        image: `data:image/jpeg;base64,${spoofedB64}`,
+        note: "Found item",
+        location: "Canteen",
+        foundAt: "2026-12-10T09:00:00.000Z",
+        finderName: "Arjun",
+        finderContact: "",
+        imageSignals: { hasExifCamera: true, softwareTag: null, likelyScreenshot: false },
+      }),
+    ).rejects.toThrow("AI-generation metadata");
+
+    model.piiDetected = true;
+    const res = await reportFound({
+      clientId: finder,
+      image: "data:image/jpeg;base64,AAAA",
+      note: "Found near Block A",
+      location: "Block A",
+      foundAt: "2026-12-10T09:00:00.000Z",
+      finderName: "Arjun",
+      finderContact: "",
+      imageSignals: {
+        hasExifCamera: false,
+        softwareTag: null,
+        likelyScreenshot: false,
+        piiRedacted: false,
+      },
+    });
+    expect(res.piiRedacted).toBe(true);
+    expect(res.item.title).not.toContain("20234721");
+    expect(res.item.publicDescription).not.toContain("riya@campus.edu");
+    expect(res.item.publicDescription).not.toContain("9876543210");
+    // Unredacted raw PII photo bytes are withheld from storage while questions remain sealed.
+    expect(rowsOf("found_item_secrets")[0]).toMatchObject({ photo_ref: null });
   });
 });

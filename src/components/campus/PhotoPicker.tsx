@@ -1,5 +1,5 @@
-import { Camera, ImagePlus, ShieldCheck, X } from "lucide-react";
-import { useId, useRef, useState, type ChangeEvent } from "react";
+import { Camera, ShieldCheck, X } from "lucide-react";
+import { useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { applyPrivacyPresetBlur, prepareReportPhoto, type ImageSignals } from "@/lib/image";
 import { cn } from "@/lib/utils";
 
+/** Single accessible photo dropzone and picker with optional local PII privacy blur. */
 export function PhotoPicker({
   value,
   onChange,
@@ -20,22 +21,24 @@ export function PhotoPicker({
   touched?: boolean;
   onMetadata?: (meta: { signals?: ImageSignals; piiLabels: string[] }) => void;
 }) {
-  const gallery = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const id = useId();
   const redactId = useId();
   const errorId = useId();
   const [autoRedact, setAutoRedact] = useState(true);
+  const [dragging, setDragging] = useState(false);
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ signals?: ImageSignals; piiLabels: string[] }>({
     piiLabels: [],
   });
   const missing = required && touched && !value;
 
-  async function pick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+  async function processFile(file: File | undefined) {
     if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please choose an image file (JPEG, PNG, or WebP).");
+      return;
+    }
     try {
       const prepared = await prepareReportPhoto(file, { autoRedactPii: autoRedact });
       const nextMeta = { signals: prepared.signals, piiLabels: prepared.piiLabels };
@@ -46,6 +49,18 @@ export function PhotoPicker({
     } catch {
       toast.error("That photo could not be read. Please try another image.");
     }
+  }
+
+  function pick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    void processFile(file);
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    void processFile(e.dataTransfer.files?.[0]);
   }
 
   async function applyBlur(preset: "id-card" | "lockscreen") {
@@ -97,20 +112,10 @@ export function PhotoPicker({
       </div>
       <input
         id={id}
-        ref={gallery}
+        ref={fileInput}
         type="file"
         accept="image/*"
         className="sr-only"
-        onChange={pick}
-      />
-      <input
-        ref={camera}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
         onChange={pick}
       />
       {value ? (
@@ -227,20 +232,24 @@ export function PhotoPicker({
       ) : (
         <div
           aria-describedby={missing ? errorId : undefined}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragging) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
           className={cn(
-            "mt-1.5 flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-input bg-muted/50 px-4 py-7 text-center",
+            "mt-1.5 flex flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-input bg-muted/50 px-4 py-6 text-center transition-colors",
+            dragging && "border-primary bg-primary/10",
             missing && "border-destructive/70",
           )}
         >
-          <p className="text-sm text-muted-foreground">Add a clear photo of the item</p>
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button type="button" onClick={() => camera.current?.click()}>
-              <Camera /> Take photo
-            </Button>
-            <Button type="button" variant="outline" onClick={() => gallery.current?.click()}>
-              <ImagePlus /> Choose from gallery
-            </Button>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Drag &amp; drop a photo here, or upload from camera / gallery
+          </p>
+          <Button type="button" onClick={() => fileInput.current?.click()}>
+            <Camera aria-hidden /> Upload or take photo
+          </Button>
         </div>
       )}
       {missing && (

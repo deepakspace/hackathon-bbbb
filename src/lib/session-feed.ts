@@ -8,9 +8,13 @@ const GRACE_MS = 1500;
 
 type CaptureWindow = { afterId: number; closedAt: number | null };
 
+export type SimulatedStats = { matches: number; returned: number; blocked: number };
+const EMPTY_SIM_STATS: SimulatedStats = { matches: 0, returned: 0, blocked: 0 };
+
 let windows: CaptureWindow[] = [];
 let sessionIds = new Set<number>();
 let simulatedLogs: AgentLog[] = [];
+let simulatedStats: SimulatedStats = { ...EMPTY_SIM_STATS };
 let hydrated = false;
 const listeners = new Set<() => void>();
 
@@ -31,8 +35,18 @@ export function appendSimulatedLog(entry: Omit<AgentLog, "id" | "createdAt">): A
   return log;
 }
 
+export function setSimulatedStats(patch: Partial<SimulatedStats>) {
+  simulatedStats = {
+    matches: patch.matches ?? simulatedStats.matches,
+    returned: patch.returned ?? simulatedStats.returned,
+    blocked: patch.blocked ?? simulatedStats.blocked,
+  };
+  notify();
+}
+
 export function clearSimulatedLogs() {
   simulatedLogs = [];
+  simulatedStats = { ...EMPTY_SIM_STATS };
   for (const id of [...sessionIds]) {
     if (id < 0) sessionIds.delete(id);
   }
@@ -50,6 +64,19 @@ export function useSimulatedLogs(): AgentLog[] {
     };
   }, []);
   return logs;
+}
+
+export function useSimulatedStats(): SimulatedStats {
+  const [stats, setStats] = useState<SimulatedStats>(() => simulatedStats);
+  useEffect(() => {
+    setStats(simulatedStats);
+    const onChange = () => setStats(simulatedStats);
+    listeners.add(onChange);
+    return () => {
+      listeners.delete(onChange);
+    };
+  }, []);
+  return stats;
 }
 
 function hydrate() {
@@ -119,6 +146,7 @@ export function resetSessionFeedTracker() {
   windows = [];
   sessionIds = new Set();
   simulatedLogs = [];
+  simulatedStats = { ...EMPTY_SIM_STATS };
   hydrated = true;
   if (typeof window !== "undefined") {
     try {
