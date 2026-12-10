@@ -94,8 +94,12 @@ export async function reportConfirmation(event: {
 }
 
 function publicClient() {
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
-  return createClient<Database>(process.env["SUPABASE_URL"]!, key, {
+  const url = import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"] || "";
+  const key =
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
+    process.env["SUPABASE_PUBLISHABLE_KEY"] ||
+    "";
+  return createClient<Database>(url, key, {
     auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
     global: {
       fetch: (input, init) => {
@@ -157,23 +161,33 @@ export function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; contentTyp
 // ---------- public reads ----------
 
 export async function listFoundItems(): Promise<PublicFoundItem[]> {
-  const { data, error } = await publicClient().rpc("read_public_found_items");
-  if (error) throw new Error(error.message);
-  return data.map(toPublicItem);
+  try {
+    const { data, error } = await publicClient().rpc("read_public_found_items");
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(toPublicItem);
+  } catch (err) {
+    console.error("listFoundItems failed:", err);
+    return [];
+  }
 }
 
 export async function listAgentLogs(): Promise<AgentLog[]> {
-  const { data, error } = await publicClient().rpc("read_public_agent_logs");
-  if (error) throw new Error(error.message);
-  return data
-    .map((r) => ({
-      id: r.id,
-      agent: r.agent,
-      message: r.message,
-      status: r.status,
-      createdAt: r.created_at,
-    }))
-    .reverse();
+  try {
+    const { data, error } = await publicClient().rpc("read_public_agent_logs");
+    if (error) throw new Error(error.message);
+    return (data ?? [])
+      .map((r) => ({
+        id: r.id,
+        agent: r.agent,
+        message: r.message,
+        status: r.status,
+        createdAt: r.created_at,
+      }))
+      .reverse();
+  } catch (err) {
+    console.error("listAgentLogs failed:", err);
+    return [];
+  }
 }
 
 // ---------- per-visitor reads ----------
@@ -248,7 +262,10 @@ export async function ownedMatch(matchId: string, clientId: string) {
 }
 
 function isMissingAdminKey(err: unknown): boolean {
-  return err instanceof Error && err.message.includes("SUPABASE_SERVICE_ROLE_KEY");
+  return (
+    err instanceof Error &&
+    (err.message.includes("SUPABASE_SERVICE_ROLE_KEY") || err.message.includes("SUPABASE_URL"))
+  );
 }
 
 export async function myCases(
