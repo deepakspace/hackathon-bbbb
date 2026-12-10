@@ -70,11 +70,15 @@ export function AgentFeed({
   clientId,
   inDrawer = false,
   className,
+  scope: controlledScope,
+  onScopeChange,
   onReset,
 }: {
   clientId: string | null;
   inDrawer?: boolean;
   className?: string;
+  scope?: "all" | "mine";
+  onScopeChange?: (scope: "all" | "mine") => void;
   onReset?: () => void;
 }) {
   const qc = useQueryClient();
@@ -101,7 +105,9 @@ export function AgentFeed({
   const simLogs = useSimulatedLogs();
   const logs = useMemo(() => [...serverLogs, ...simLogs], [serverLogs, simLogs]);
   const sessionIds = useSessionLogIds(logs);
-  const [scope, setScope] = useState<"all" | "mine">("all");
+  const [internalScope, setInternalScope] = useState<"all" | "mine">("all");
+  const scope = controlledScope ?? internalScope;
+  const setScope = onScopeChange ?? setInternalScope;
   const visibleLogs = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;
   const scroller = useRef<HTMLDivElement>(null);
   const last = logs[logs.length - 1];

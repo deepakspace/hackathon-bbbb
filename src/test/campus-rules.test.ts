@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEMO_RETURNED_SHOWCASE,
   LOST_DESCRIPTION_MAX,
   LOST_DESCRIPTION_MIN,
   REPORTS_PER_HOUR,
@@ -8,6 +9,7 @@ import {
   clampScore,
   contactProblem,
   decideVerdict,
+  displayCampusStats,
   generateHandoverPin,
   isSurfacedMatch,
   itemAgeStatus,
@@ -113,5 +115,27 @@ describe("handover pin and auto-expiry nudges", () => {
       urgent: true,
     });
     expect(itemAgeStatus("2026-12-07T00:00:00Z", "returned", now)).toBeNull();
+  });
+});
+
+describe("pre-seeded campus proof metrics and showcase returns", () => {
+  it("merges pre-seeded proof counters with live database stats", () => {
+    expect(displayCampusStats({ waiting: 0, returned: 0, matches: 0, blocked: 0 })).toEqual({
+      waiting: 0,
+      returned: 3,
+      matches: 4,
+      blocked: 2,
+    });
+    expect(displayCampusStats({ waiting: 5, returned: 2, matches: 1, blocked: 1 })).toEqual({
+      waiting: 5,
+      returned: 5,
+      matches: 5,
+      blocked: 3,
+    });
+  });
+
+  it("includes realistic returned showcase items", () => {
+    expect(DEMO_RETURNED_SHOWCASE.length).toBeGreaterThanOrEqual(2);
+    expect(DEMO_RETURNED_SHOWCASE.every((item) => item.status === "returned")).toBe(true);
   });
 });

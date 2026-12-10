@@ -1,5 +1,5 @@
 import { LocateFixed } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/input";
@@ -45,6 +45,17 @@ export function SharedReportFields(props: {
   const whenErr = props.touched && !props.when ? "Please choose a date and time." : null;
   const { profile, ready } = useVisitorProfile();
   const { setName, setContact } = props;
+  const [timePreset, setTimePreset] = useState<string | null>("Just now");
+
+  useEffect(() => {
+    if (!props.when) return;
+    const diffMs = Math.abs(Date.now() - Date.parse(props.when));
+    if (diffMs <= 90_000) {
+      setTimePreset("Just now");
+    } else {
+      setTimePreset((prev) => (prev === "Just now" ? null : prev));
+    }
+  }, [props.when]);
 
   useEffect(() => {
     if (!ready) return;
@@ -90,16 +101,27 @@ export function SharedReportFields(props: {
     );
   }
 
-  function applyTimeMinutesAgo(minutes: number) {
+  function applyTimeMinutesAgo(label: string, minutes: number) {
+    setTimePreset(label);
     props.setWhen(toLocalInputValue(new Date(Date.now() - minutes * 60_000)));
   }
 
   function applyThisMorning() {
+    setTimePreset("This morning");
     const d = new Date();
     d.setHours(9, 0, 0, 0);
     if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
     props.setWhen(toLocalInputValue(d));
   }
+
+  const formattedWhen = props.when
+    ? new Date(props.when).toLocaleString([], {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -169,18 +191,31 @@ export function SharedReportFields(props: {
         </p>
       </div>
       <div>
-        <Label htmlFor={ids.when}>
-          {props.whenLabel}{" "}
-          <span className="text-primary-glow" aria-hidden="true">
-            *
-          </span>
-        </Label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={ids.when}>
+            {props.whenLabel}{" "}
+            <span className="text-primary-glow" aria-hidden="true">
+              *
+            </span>
+          </Label>
+          {formattedWhen && (
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {timePreset === "Just now" ? `Just now · ${formattedWhen}` : formattedWhen}
+            </span>
+          )}
+        </div>
         <Input
           id={ids.when}
           type="datetime-local"
-          className={cn("mt-1.5 h-11 sm:h-9", whenErr && "border-destructive")}
+          className={cn(
+            "mt-1.5 h-11 font-sans tabular-nums tracking-normal sm:h-9 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-datetime-edit-fields-wrapper]:tracking-normal [&::-webkit-datetime-edit-text]:px-0.5 [&::-webkit-datetime-edit]:p-0",
+            whenErr && "border-destructive",
+          )}
           value={props.when}
-          onChange={(e) => props.setWhen(e.target.value)}
+          onChange={(e) => {
+            setTimePreset(null);
+            props.setWhen(e.target.value);
+          }}
           aria-required="true"
           aria-invalid={whenErr ? true : undefined}
           aria-describedby={whenErr ? ids.whenErr : undefined}
@@ -188,16 +223,22 @@ export function SharedReportFields(props: {
         />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {[
-            { label: "Just now", fn: () => applyTimeMinutesAgo(0) },
-            { label: "15m ago", fn: () => applyTimeMinutesAgo(15) },
-            { label: "1 hour ago", fn: () => applyTimeMinutesAgo(60) },
+            { label: "Just now", fn: () => applyTimeMinutesAgo("Just now", 0) },
+            { label: "15m ago", fn: () => applyTimeMinutesAgo("15m ago", 15) },
+            { label: "1 hour ago", fn: () => applyTimeMinutesAgo("1 hour ago", 60) },
             { label: "This morning", fn: applyThisMorning },
           ].map((preset) => (
             <button
               key={preset.label}
               type="button"
+              aria-pressed={timePreset === preset.label}
               onClick={preset.fn}
-              className="min-h-8 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+              className={cn(
+                "min-h-8 rounded-full border px-3 py-1 text-xs transition-colors",
+                timePreset === preset.label
+                  ? "border-primary bg-primary/15 font-medium text-primary-glow"
+                  : "border-border bg-muted/40 text-muted-foreground hover:border-primary/60 hover:text-foreground",
+              )}
             >
               {preset.label}
             </button>

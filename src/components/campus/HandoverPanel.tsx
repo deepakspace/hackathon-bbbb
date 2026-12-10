@@ -1,10 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  BadgeCheck,
   CheckCircle2,
+  Clock,
+  Copy,
   KeyRound,
   Loader2,
   Mail,
+  MapPin,
   MessageSquareText,
   ScanLine,
   ShieldCheck,
@@ -19,23 +23,45 @@ import { confirmReturned } from "@/lib/campus.functions";
 import { getDeviceFingerprint } from "@/lib/fingerprint";
 import { useTrackAgentAction } from "@/lib/session-feed";
 
-/** Displays verified safe-handover instructions, 4-digit PIN, and a lazy-generated Desk Pass QR. */
-export function HandoverPanel({ match }: { match: MatchView }) {
+/** Mobile-ready security desk & QR handover pass shown once ownership is verified. */
+export function VerifiedHandoverPass({
+  passId,
+  itemTitle,
+  spot,
+  timeText,
+  instructions,
+  pin,
+  finderName,
+}: {
+  passId: string;
+  itemTitle?: string | undefined;
+  spot: string;
+  timeText: string;
+  instructions: string;
+  pin?: string | undefined;
+  finderName?: string | null | undefined;
+}) {
   const [qrUrl, setQrUrl] = useState<string | null>(null);
-  const handover = match.handover;
+  const shortPass = `FL-${
+    passId
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .slice(0, 6)
+      .toUpperCase() || "DEMO"
+  }`;
+
   useEffect(() => {
-    if (!handover) return;
     let cancelled = false;
     const payload = JSON.stringify({
       app: "FindLink",
-      matchId: match.matchId,
-      spot: handover.spot,
-      pin: handover.pin ?? null,
+      pass: shortPass,
+      matchId: passId,
+      spot,
+      pin: pin ?? null,
     });
     void import("qrcode")
       .then(({ default: QRCode }) =>
         QRCode.toDataURL(payload, {
-          width: 160,
+          width: 176,
           margin: 1,
           color: { dark: "#111110", light: "#FEFCE8" },
         }),
@@ -46,48 +72,110 @@ export function HandoverPanel({ match }: { match: MatchView }) {
     return () => {
       cancelled = true;
     };
-  }, [match.matchId, handover]);
+  }, [passId, shortPass, spot, pin]);
 
-  if (!handover) return null;
+  async function copyPin() {
+    if (!pin) return;
+    try {
+      await navigator.clipboard.writeText(pin);
+      toast.success(`Desk PIN ${pin} copied.`);
+    } catch {
+      toast.info(`Desk PIN: ${pin}`);
+    }
+  }
+
   return (
-    <div className="rounded-xl border border-success/30 bg-success/10 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-success">
-            <ShieldCheck className="size-4" aria-hidden /> Ownership verified · Safe handover
+    <div
+      aria-label="Verified Handover Pass"
+      className="overflow-hidden rounded-2xl border border-success/40 bg-gradient-to-br from-success/15 via-card to-card shadow-card"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-success/25 bg-success/10 px-4 py-2.5">
+        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-success">
+          <ShieldCheck className="size-4" aria-hidden /> Verified Handover Pass
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-background/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-foreground">
+            {shortPass}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
+            <BadgeCheck className="size-3" aria-hidden /> Trusted Finder · Verified
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-2.5">
+          {itemTitle && <p className="truncate font-display text-base font-bold">{itemTitle}</p>}
+          <div className="grid gap-1.5 text-xs sm:grid-cols-2">
+            <p className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/70 px-2.5 py-1.5">
+              <MapPin className="size-3.5 shrink-0 text-success" aria-hidden />
+              <span className="min-w-0 truncate font-medium text-foreground">{spot}</span>
+            </p>
+            <p className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/70 px-2.5 py-1.5">
+              <Clock className="size-3.5 shrink-0 text-success" aria-hidden />
+              <span className="min-w-0 truncate text-foreground">{timeText}</span>
+            </p>
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {instructions}
+            {finderName ? ` Handed in by ${finderName}.` : ""}
           </p>
-          <p className="mt-2 font-display text-lg font-semibold">
-            Meet at {handover.spot}, {handover.timeText}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">{handover.instructions}</p>
-          {match.finderName && (
-            <p className="mt-1 text-sm text-muted-foreground">Handed in by {match.finderName}.</p>
-          )}
-          {handover.pin && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <p className="inline-flex items-center gap-2 rounded-lg border border-success/40 bg-background/80 px-3 py-1.5 text-xs">
+          {pin && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="inline-flex items-center gap-2 rounded-xl border border-success/40 bg-background px-3 py-1.5">
                 <KeyRound className="size-3.5 text-success" aria-hidden />
-                <span className="text-muted-foreground">Handover PIN:</span>
-                <span className="font-mono text-base font-bold tracking-widest text-foreground">
-                  {handover.pin}
+                <span className="text-[11px] font-medium text-muted-foreground">Desk PIN</span>
+                <span className="font-mono text-lg font-bold tracking-[0.2em] text-foreground">
+                  {pin}
                 </span>
-              </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={copyPin}
+                className="h-9 text-xs"
+              >
+                <Copy className="size-3.5" aria-hidden /> Copy PIN
+              </Button>
               <span className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
-                <ScanLine className="size-3" aria-hidden /> Campus SSO · Desk Pass Ready
+                <ScanLine className="size-3" aria-hidden /> Campus SSO · Desk Ready
               </span>
             </div>
           )}
         </div>
-        {qrUrl && (
-          <div className="shrink-0 rounded-xl border border-border bg-[#FEFCE8] p-2 text-center">
-            <img src={qrUrl} alt="Handover verification QR pass" className="size-20" />
-            <p className="mt-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#111110]">
-              Desk Pass
-            </p>
-          </div>
-        )}
+
+        <div className="flex shrink-0 flex-col items-center self-center rounded-xl border border-border bg-[#FEFCE8] p-2.5 text-center shadow-sm">
+          {qrUrl ? (
+            <img src={qrUrl} alt="Scannable Campus Desk QR pass" className="size-24" />
+          ) : (
+            <div className="flex size-24 items-center justify-center font-mono text-[10px] text-[#111110]">
+              Loading QR…
+            </div>
+          )}
+          <p className="mt-1.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#111110]">
+            Campus Desk QR
+          </p>
+        </div>
       </div>
     </div>
+  );
+}
+
+/** Displays verified safe-handover instructions, 4-digit PIN, and a lazy-generated Desk Pass QR. */
+export function HandoverPanel({ match }: { match: MatchView }) {
+  const handover = match.handover;
+  if (!handover) return null;
+  return (
+    <VerifiedHandoverPass
+      passId={match.matchId}
+      itemTitle={match.item.title}
+      spot={handover.spot}
+      timeText={handover.timeText}
+      instructions={handover.instructions}
+      pin={handover.pin}
+      finderName={match.finderName}
+    />
   );
 }
 

@@ -20,8 +20,10 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 
+const { AgentFeed } = await import("@/components/campus/AgentFeed");
 const { FoundForm, LostForm } = await import("@/components/campus/ReportForms");
 const { MatchCard } = await import("@/components/campus/MatchCard");
+const { RecentlyReturned } = await import("@/components/campus/RecentlyReturned");
 const { SubpageHeader } = await import("@/components/campus/SubpageHeader");
 const { JudgeWalkthrough } = await import("@/components/campus/JudgeWalkthrough");
 const { useSessionLogIds } = await import("@/lib/session-feed");
@@ -132,6 +134,8 @@ describe("Campus UI components & accessibility", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText("4829")).toBeInTheDocument();
+    expect(screen.getByText("Verified Handover Pass")).toBeInTheDocument();
+    expect(screen.getByText("Campus Desk QR")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Desk Scan · Verify & Close/i })).toBeInTheDocument();
 
     rerender(
@@ -176,5 +180,37 @@ describe("Campus UI components & accessibility", () => {
     wrap(<Harness />);
     expect(screen.getByTestId("count")).toHaveTextContent("0");
     expect(renders).toBeLessThan(5);
+  });
+
+  it("defaults Just now pill to selected and clears it when choosing a past sample", () => {
+    wrap(<LostForm clientId="client-1" />);
+    expect(screen.getByRole("button", { name: "Just now" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Earbuds case" }));
+    expect(screen.getByRole("button", { name: "Just now" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("switches AgentFeed cleanly into controlled My Run mode and shows seeded returns", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["agent-logs"], []);
+    const onScopeChange = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentFeed clientId="client-1" scope="mine" onScopeChange={onScopeChange} />
+        <RecentlyReturned items={[]} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: /My Run \(/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "All Demo Activity" }));
+    expect(onScopeChange).toHaveBeenCalledWith("all");
+    expect(screen.getByText("Hydro Flask insulated bottle (Navy)")).toBeInTheDocument();
   });
 });

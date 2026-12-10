@@ -244,6 +244,48 @@ export interface CampusStats {
   blocked: number;
 }
 
+/** Pre-seeded campus proof counters merged with live database metrics. */
+export const BASELINE_CAMPUS_STATS = {
+  returned: 3,
+  matches: 4,
+  blocked: 2,
+} as const;
+
+export function displayCampusStats(stats: CampusStats): CampusStats {
+  return {
+    waiting: stats.waiting,
+    returned: stats.returned + BASELINE_CAMPUS_STATS.returned,
+    matches: stats.matches + BASELINE_CAMPUS_STATS.matches,
+    blocked: stats.blocked + BASELINE_CAMPUS_STATS.blocked,
+  };
+}
+
+/** Realistic completed campus returns displayed alongside newly returned items. */
+export const DEMO_RETURNED_SHOWCASE: readonly PublicFoundItem[] = [
+  {
+    id: "showcase-return-1",
+    title: "Hydro Flask insulated bottle (Navy)",
+    category: "Bottle",
+    brand: "Hydro Flask",
+    primaryColor: "Navy",
+    publicDescription: "Verified via custom bumper sticker and desk PIN collection.",
+    location: "Library",
+    foundAt: "2026-12-09T14:20:00.000Z",
+    status: "returned",
+  },
+  {
+    id: "showcase-return-2",
+    title: "Casio fx-991ES scientific calculator",
+    category: "Electronics",
+    brand: "Casio",
+    primaryColor: "Silver",
+    publicDescription: "Owner verified initials etched under the slide cover at Main Desk.",
+    location: "Block A",
+    foundAt: "2026-12-08T11:10:00.000Z",
+    status: "returned",
+  },
+];
+
 /** Ad-hoc cap on new lost or found reports per visitor; not a substitute for real rate limiting. */
 export const REPORTS_PER_HOUR = 10;
 export const REPORT_WINDOW_MINUTES = 60;

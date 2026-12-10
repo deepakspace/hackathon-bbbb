@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { appendSimulatedLog, clearSimulatedLogs } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
+import { VerifiedHandoverPass } from "./HandoverPanel";
+
 type Stage = {
   id: number;
   agent: "Vision Agent" | "Matcher Agent" | "Verifier Agent" | "Coordinator Agent";
@@ -240,12 +242,26 @@ export function JudgeWalkthrough({
         })}
       </ol>
 
+      {(step === 4 || done) && (
+        <div className="mt-3">
+          <VerifiedHandoverPass
+            passId="DEMO4829"
+            itemTitle="Black boAt earbuds case"
+            spot="Student Activity Center Desk"
+            timeText="Today · Immediate Pickup"
+            instructions="Scan this Campus Desk QR or show Desk PIN 4829 with your Student ID to confirm collection."
+            pin="4829"
+            finderName="Campus Finder"
+          />
+        </div>
+      )}
+
       {done && (
         <p className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">
           <KeyRound className="size-3.5 shrink-0" aria-hidden />
           <span>
             Full loop verified in ~9s with 0 API credits spent — watch every highlighted{" "}
-            <strong className="font-mono">YOU</strong> step in the Live Agent Feed.
+            <strong className="font-mono">YOU</strong> step in My Run.
           </span>
         </p>
       )}

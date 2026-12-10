@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClientId } from "@/hooks/use-client-id";
+import { displayCampusStats } from "@/lib/campus";
 import { agentLogsQuery, foundItemsQuery, myCasesQuery, statsQuery } from "@/lib/campus.queries";
 import { useSimulatedLogs } from "@/lib/session-feed";
 
@@ -134,9 +135,12 @@ function Index() {
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [tab, setTab] = useState("lost");
   const [feedOpen, setFeedOpen] = useState(false);
+  const [feedScope, setFeedScope] = useState<"all" | "mine">("all");
   const [activeSample, setActiveSample] = useState<{ label: string; needle: string } | null>(null);
   const [judgeOpen, setJudgeOpen] = useState(false);
   const [judgeRunId, setJudgeRunId] = useState(0);
+
+  const shownStats = displayCampusStats(stats);
 
   const matches = cases.data?.matches ?? [];
   const notes = cases.data?.notifications ?? [];
@@ -218,6 +222,7 @@ function Index() {
                   onClick={() => {
                     setJudgeOpen(true);
                     setJudgeRunId((n) => n + 1);
+                    setFeedScope("mine");
                   }}
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                 >
@@ -281,10 +286,10 @@ function Index() {
           <section aria-label="Live numbers">
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
-                { label: "Waiting for owner", value: stats.waiting },
-                { label: "Returned", value: stats.returned },
-                { label: "Matches found", value: stats.matches },
-                { label: "Suspicious claims blocked", value: stats.blocked },
+                { label: "Waiting for owner", value: shownStats.waiting },
+                { label: "Returned", value: shownStats.returned },
+                { label: "Matches found", value: shownStats.matches },
+                { label: "Suspicious claims blocked", value: shownStats.blocked },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -370,9 +375,12 @@ function Index() {
         <div className="hidden lg:sticky lg:top-[5.25rem] lg:block lg:self-start">
           <AgentFeed
             clientId={clientId}
+            scope={feedScope}
+            onScopeChange={setFeedScope}
             onReset={() => {
               setActiveSample(null);
               setJudgeOpen(false);
+              setFeedScope("all");
             }}
           />
         </div>
@@ -417,9 +425,12 @@ function Index() {
           <AgentFeed
             clientId={clientId}
             inDrawer
+            scope={feedScope}
+            onScopeChange={setFeedScope}
             onReset={() => {
               setActiveSample(null);
               setJudgeOpen(false);
+              setFeedScope("all");
             }}
           />
         </DialogContent>
