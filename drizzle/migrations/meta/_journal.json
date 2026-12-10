@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796879057749,
+      "tag": "0000_campustrace_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796882269327,
+      "tag": "0001_restrict_public_found_items_and_agent_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796884021922,
+      "tag": "0002_show_returned_found_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796884747210,
+      "tag": "0003_create_feedback_submissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796885204653,
+      "tag": "0004_create_community_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796885581682,
+      "tag": "0005_create_community_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796890806502,
+      "tag": "0006_create_community_reports",
+      "breakpoints": true
+    }
+  ]
+}

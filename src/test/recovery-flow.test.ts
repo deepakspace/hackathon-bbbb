@@ -1,0 +1,276 @@
+// Runs the whole recovery process (report, match, verify, collect) against an in-memory
+// database with the four agents' model answers scripted, so every rule in between is real.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { MAX_VERIFY_ATTEMPTS, QUESTION_COUNT, REPORTS_PER_HOUR } from "@/lib/campus";
+import { resetDb, rowsOf } from "./fake-db";
+
+vi.mock("@/integrations/supabase/client.server", async () => ({
+  supabaseAdmin: (await import("./fake-db")).fakeAdmin,
+}));
+vi.mock("@/lib/report-confirmation.server", () => ({
+  sendReportConfirmation: vi.fn(async () => "pending"),
+}));
+
+type Call = { name: string; parts: { type: string; text?: string }[] };
+const model = vi.hoisted(() => ({
+  confidence: 88,
+  calls: [] as string[],
+  fail: null as Error | null,
+}));
+
+vi.mock("@/lib/agents/llm.server", async (original) => {
+  const real = await original<typeof import("@/lib/agents/llm.server")>();
+  const llmJson = async (call: Call) => {
+    model.calls.push(call.name);
+    if (model.fail) throw model.fail;
+    const text = call.parts.map((p) => p.text ?? "").join("\n");
+    switch (call.name) {
+      case "item_attributes":
+        return {
+          title: "Black boAt earbuds case",
+          category: "Earbuds",
+          brand: "boAt",
+          primary_color: "Black",
+          distinctive_marks: ["red heart sticker", "initials RK"],
+          public_description: "A black earbuds case handed in on campus.",
+          private_details: "Red heart sticker on the lid and the initials RK inside.",
+        };
+      case "secret_questions":
+        return {
+          questions: [
+            { question: "What sticker is on the lid?", expected_answer: "red heart" },
+            { question: "Which initials are inside?", expected_answer: "RK" },
+          ],
+        };
+      case "match_scores":
+        return {
+          matches: [...text.matchAll(/candidate_id: (\S+)/g)].map((m) => ({
+            candidate_id: m[1] ?? "",
+            confidence: model.confidence,
+            semantic: 90,
+            visual: 80,
+            location: 60,
+            time: 70,
+            reasoning: "The item type and colour you described line up.",
+          })),
+        };
+      case "grading":
+        return {
+          results: [...text.matchAll(/Expected: (.*)\nClaimant answer: """(.*)"""/g)].map((m) => ({
+            correct: (m[1] ?? "").toLowerCase() === (m[2] ?? "").trim().toLowerCase(),
+          })),
+        };
+      case "ownership_proof":
+        return { assessment: "supportive" };
+      case "handover":
+        return {
+          spot: "Library help desk",
+          time_text: "Today at 4:00 PM",
+          instructions: "Bring your student ID.",
+          email_subject: "Your item is ready",
+          email_body: "Hi Riya, your item is ready to collect.",
+          sms_body: "FindLink: collect your item today at 4 PM.",
+        };
+      default:
+        throw new Error(`unexpected model call ${call.name}`);
+    }
+  };
+  return { ...real, llmJson };
+});
+
+const {
+  AgentFailure,
+  campusStats,
+  gradeVerification,
+  markReturned,
+  myCases,
+  reportFound,
+  reportLost,
+  startVerification,
+} = await import("@/lib/agents.server");
+
+const owner = "3f2b8c1e-7a4d-4e9b-9c1a-2d5e6f7a8b9c";
+const finder = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+const stranger = "11111111-2222-4333-8444-555555555555";
+
+const found = () =>
+  reportFound({
+    clientId: finder,
+    image: "data:image/jpeg;base64,AAAA",
+    note: "Found on a canteen table",
+    location: "Canteen",
+    foundAt: "2026-12-10T09:00:00.000Z",
+    finderName: "Arjun",
+    finderContact: "",
+  });
+const lost = () =>
+  reportLost({
+    clientId: owner,
+    image: null,
+    description: "Black boAt earbuds case",
+    location: "Canteen",
+    lostAt: "2026-12-10T08:00:00.000Z",
+    ownerName: "Riya",
+    ownerContact: "",
+  });
+const answer = (matchId: string, answers: string[], clientId = owner, proof: string[] = []) =>
+  gradeVerification({ matchId, clientId, answers, proof, localTime: "10 Dec, 2:00 pm" });
+
+async function matchedCase() {
+  const { item } = await found();
+  const report = await lost();
+  const match = report.matches[0];
+  if (!match) throw new Error("expected a match");
+  return { item, match };
+}
+
+beforeEach(() => {
+  resetDb();
+  model.confidence = 88;
+  model.calls = [];
+  model.fail = null;
+});
+
+describe("recovery flow, start to finish", () => {
+  it("returns an item to its owner: report, match, verify, collect", async () => {
+    const { item, match } = await matchedCase();
+    expect(item.status).toBe("available");
+    expect(match).toMatchObject({ confidence: 88, status: "pending" });
+    // Sealed until ownership is proven.
+    expect(match).toMatchObject({ photoUrl: null, finderName: null, handover: null });
+
+    const check = await startVerification(match.matchId, owner);
+    expect(check.questions).toEqual(["What sticker is on the lid?", "Which initials are inside?"]);
+    expect(JSON.stringify(check)).not.toMatch(/red heart|RK/);
+
+    const wrong = await answer(match.matchId, ["blue star", "RK"]);
+    expect(wrong).toMatchObject({
+      verdict: "rejected",
+      attemptsLeft: MAX_VERIFY_ATTEMPTS - 1,
+      handover: null,
+      photoUrl: null,
+      finderName: null,
+    });
+
+    const right = await answer(match.matchId, ["Red Heart", "rk"]);
+    expect(right.verdict).toBe("verified");
+    expect(right.handover).toEqual({
+      spot: "Library help desk",
+      timeText: "Today at 4:00 PM",
+      instructions: "Bring your student ID.",
+    });
+    expect(right.photoUrl).toContain("https://signed.test/");
+    expect(right.finderName).toBe("Arjun");
+    expect(rowsOf("found_items")[0]).toMatchObject({ status: "claimed" });
+    expect(rowsOf("lost_reports")[0]).toMatchObject({ status: "resolved" });
+
+    const ownerCases = await myCases(owner);
+    expect(ownerCases.matches[0]).toMatchObject({ status: "verified", finderName: "Arjun" });
+    expect(ownerCases.notifications.map((n) => n.channel).sort()).toEqual([
+      "email",
+      "in_app",
+      "sms",
+    ]);
+    expect((await myCases(finder)).notifications).toHaveLength(1);
+
+    expect((await campusStats()).returned).toBe(0);
+    await expect(markReturned(match.matchId, owner)).resolves.toEqual({ returned: true });
+    expect(rowsOf("found_items")[0]).toMatchObject({ status: "returned" });
+    expect((await campusStats()).returned).toBe(1);
+    await expect(markReturned(match.matchId, owner)).rejects.toBeInstanceOf(AgentFailure);
+  });
+
+  it("shows each agent in the public feed without leaking hidden details", async () => {
+    const { match } = await matchedCase();
+    await startVerification(match.matchId, owner);
+    await answer(match.matchId, ["red heart", "RK"]);
+    const feed = rowsOf("agent_logs");
+    expect(new Set(feed.map((l) => l["agent"]))).toEqual(
+      new Set(["Vision Agent", "Verifier Agent", "Matcher Agent", "Coordinator Agent"]),
+    );
+    expect(feed.map((l) => l["message"]).join(" ")).not.toMatch(/red heart|RK|Arjun|Riya/);
+  });
+
+  it("alerts the owner when the item is handed in after the lost report", async () => {
+    await lost();
+    const result = await found();
+    expect(result.alerts).toBe(1);
+    const cases = await myCases(owner);
+    expect(cases.matches).toHaveLength(1);
+    expect(cases.notifications[0]?.title).toContain("Possible match: 88%");
+  });
+
+  it("keeps weak matches hidden", async () => {
+    model.confidence = 39;
+    await found();
+    expect((await lost()).matches).toEqual([]);
+    expect(rowsOf("matches")).toHaveLength(0);
+  });
+
+  it("treats proof as supplemental: wrong answers are rejected even with supportive proof", async () => {
+    const { match } = await matchedCase();
+    const result = await answer(match.matchId, ["no idea", "no idea"], owner, [
+      "data:image/jpeg;base64,AAAA",
+    ]);
+    expect(result.verdict).toBe("rejected");
+    expect(result.proofReview).toContain("Both secret answers are still required");
+  });
+});
+
+describe("fraud and failure cases", () => {
+  it("refuses someone else's visitor id on every step of a match", async () => {
+    const { match } = await matchedCase();
+    for (const attempt of [
+      () => startVerification(match.matchId, stranger),
+      () => answer(match.matchId, ["red heart", "RK"], stranger),
+      () => markReturned(match.matchId, stranger),
+    ])
+      await expect(attempt()).rejects.toThrow("This match belongs to a different report.");
+    expect(rowsOf("matches")[0]).toMatchObject({ status: "pending", attempts: 0 });
+    expect((await myCases(stranger)).matches).toEqual([]);
+  });
+
+  it("cannot mark an item returned before ownership is verified", async () => {
+    const { match } = await matchedCase();
+    await expect(markReturned(match.matchId, owner)).rejects.toBeInstanceOf(AgentFailure);
+    expect(rowsOf("found_items")[0]).toMatchObject({ status: "available" });
+  });
+
+  it(`locks the match after ${MAX_VERIFY_ATTEMPTS} wrong tries, even for the right answers`, async () => {
+    const { match } = await matchedCase();
+    for (let i = 0; i < MAX_VERIFY_ATTEMPTS; i++)
+      await answer(
+        match.matchId,
+        Array.from({ length: QUESTION_COUNT }, () => "guess"),
+      );
+    expect(rowsOf("matches")[0]).toMatchObject({ attempts: MAX_VERIFY_ATTEMPTS });
+    await expect(answer(match.matchId, ["red heart", "RK"])).rejects.toThrow("locked");
+    expect(rowsOf("found_items")[0]).toMatchObject({ status: "available" });
+  });
+
+  it("blocks a second claim once the item is claimed", async () => {
+    const { match } = await matchedCase();
+    await answer(match.matchId, ["red heart", "RK"]);
+    await expect(answer(match.matchId, ["red heart", "RK"])).rejects.toThrow("already verified");
+  });
+
+  it(`refuses report ${REPORTS_PER_HOUR + 1} in an hour before any agent runs`, async () => {
+    for (let i = 0; i < REPORTS_PER_HOUR; i++) await lost();
+    model.calls = [];
+    await expect(lost()).rejects.toThrow(`limit of ${REPORTS_PER_HOUR} reports per hour`);
+    expect(model.calls).toEqual([]);
+    await expect(found()).resolves.toBeDefined(); // a different visitor is not affected
+    expect(rowsOf("lost_reports")).toHaveLength(REPORTS_PER_HOUR);
+  });
+
+  it("saves nothing when the AI step fails, and passes the friendly message on", async () => {
+    model.fail = new AgentFailure(
+      "The AI agents are busy right now. Please try again in a moment.",
+    );
+    await expect(lost()).rejects.toThrow("busy right now");
+    await expect(found()).rejects.toThrow("busy right now");
+    expect(rowsOf("lost_reports")).toHaveLength(0);
+    expect(rowsOf("found_items")).toHaveLength(0);
+  });
+});
