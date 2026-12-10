@@ -112,6 +112,7 @@ function Index() {
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [tab, setTab] = useState("lost");
   const [feedOpen, setFeedOpen] = useState(false);
+  const [activeSample, setActiveSample] = useState<{ label: string; needle: string } | null>(null);
 
   const matches = cases.data?.matches ?? [];
   const notes = cases.data?.notifications ?? [];
@@ -154,57 +155,61 @@ function Index() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 pb-24 pt-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:pb-6">
-        <div className="min-w-0 space-y-8">
-          <section className="overflow-hidden rounded-3xl bg-hero-gradient p-6 text-hero-foreground shadow-card sm:p-8">
+      <main className="mx-auto grid max-w-7xl gap-5 px-4 pb-24 pt-3.5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:py-4">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <section className="overflow-hidden rounded-2xl bg-hero-gradient p-4 text-hero-foreground shadow-card sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="inline-flex items-center gap-2 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-3 py-1 text-xs font-medium">
+              <p className="inline-flex items-center gap-2 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-0.5 text-[11px] font-medium">
                 <span className="size-1.5 rounded-full bg-accent" /> 4 AI agents on duty
               </p>
               <button
                 type="button"
                 onClick={() => setFeedOpen(true)}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-primary/40 bg-feed/80 px-3 py-1 text-xs font-medium text-feed-foreground transition-colors hover:border-primary lg:hidden"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-feed/80 px-3 py-0.5 text-xs font-medium text-feed-foreground transition-colors hover:border-primary lg:hidden"
               >
                 <Activity className="size-3.5 text-agent-coordinator" aria-hidden />
                 {activeAgent ? `${activeAgent}…` : "Live Agent Feed"}
               </button>
             </div>
-            <h1 className="mt-4 max-w-2xl text-3xl font-bold sm:text-4xl">
+            <h1 className="mt-2.5 max-w-2xl text-2xl font-bold leading-tight sm:text-3xl">
               Lost it? Found it?{" "}
               <span className="text-accent">Let the agents connect the dots.</span>
             </h1>
-            <p className="mt-3 max-w-2xl text-hero-muted">
-              Upload a photo or describe the item. Our agents read it, match it against every
-              report, quiz the claimant with secret questions and set up a safe handover.
+            <p className="mt-1.5 max-w-2xl text-sm text-hero-muted">
+              Upload a photo or describe the item. Our agents match it, quiz the claimant with
+              secret questions and set up a safe handover.
             </p>
           </section>
 
           <section
             aria-labelledby="workflow-heading"
-            className="rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6"
+            className="rounded-2xl border border-border bg-card p-3.5 shadow-card sm:p-4"
           >
-            <h2 id="workflow-heading" className="text-xl font-semibold">
-              How it works
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Four steps from report to return. No sign-in needed.
-            </p>
-            <ol className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="workflow-heading" className="text-base font-semibold">
+                How it works
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Four steps from report to return · no sign-in needed
+              </p>
+            </div>
+            <ol className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {WORKFLOW.map((w, i) => (
                 <li
                   key={w.title}
-                  className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-xl border border-border bg-muted/40 p-3"
+                  className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-xl border border-border bg-muted/40 p-2.5"
                 >
                   <span
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm font-bold text-primary-foreground"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary font-display text-xs font-bold text-primary-foreground"
                     aria-hidden
                   >
                     {i + 1}
                   </span>
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold">{w.title}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{w.text}</p>
+                    <h3 className="text-xs font-semibold">{w.title}</h3>
+                    <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                      {w.text}
+                    </p>
                   </div>
                 </li>
               ))}
@@ -212,7 +217,7 @@ function Index() {
           </section>
 
           <section aria-label="Live numbers">
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
                 { label: "Waiting for owner", value: stats.waiting },
                 { label: "Returned", value: stats.returned },
@@ -221,33 +226,41 @@ function Index() {
               ].map((s) => (
                 <div
                   key={s.label}
-                  className="rounded-xl border border-border bg-card px-4 py-3 shadow-card"
+                  className={`rounded-xl border border-border bg-card px-3 py-2 shadow-card transition-opacity ${
+                    s.value === 0 ? "opacity-70" : ""
+                  }`}
                 >
-                  <dd className="font-display text-2xl font-bold text-primary">{s.value}</dd>
-                  <dt className="text-xs text-muted-foreground">{s.label}</dt>
+                  <dd
+                    className={`font-display text-xl font-bold ${
+                      s.value === 0 ? "text-muted-foreground/70" : "text-primary"
+                    }`}
+                  >
+                    {s.value}
+                  </dd>
+                  <dt className="text-[11px] text-muted-foreground">{s.label}</dt>
                 </div>
               ))}
             </dl>
           </section>
 
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList className="grid h-14 w-full grid-cols-2 rounded-2xl bg-secondary p-1.5">
+            <TabsList className="grid h-12 w-full grid-cols-2 rounded-2xl bg-secondary p-1">
               <TabsTrigger
                 value="lost"
-                className="h-11 rounded-xl text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+                className="h-10 rounded-xl text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 I Lost Something
               </TabsTrigger>
               <TabsTrigger
                 value="found"
-                className="h-11 rounded-xl text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+                className="h-10 rounded-xl text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
                 I Found Something
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="lost" className="mt-4 space-y-6">
-              <div className="rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6">
-                <LostForm clientId={clientId} />
+            <TabsContent value="lost" className="mt-3 space-y-5">
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-card sm:p-5">
+                <LostForm clientId={clientId} onSampleSelect={setActiveSample} />
               </div>
               {matches.length > 0 && (
                 <section
@@ -277,12 +290,12 @@ function Index() {
             </TabsContent>
           </Tabs>
 
-          <FoundBrowser items={items} />
+          <FoundBrowser items={items} highlightSample={activeSample} />
           <RecentlyReturned items={items} />
         </div>
 
         <div className="hidden lg:sticky lg:top-[5.25rem] lg:block lg:self-start">
-          <AgentFeed clientId={clientId} />
+          <AgentFeed clientId={clientId} onReset={() => setActiveSample(null)} />
         </div>
       </main>
 
@@ -322,7 +335,7 @@ function Index() {
               Real-time activity from the Vision, Matcher, Verifier, and Coordinator agents.
             </DialogDescription>
           </DialogHeader>
-          <AgentFeed clientId={clientId} inDrawer />
+          <AgentFeed clientId={clientId} inDrawer onReset={() => setActiveSample(null)} />
         </DialogContent>
       </Dialog>
 
@@ -352,10 +365,23 @@ function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
         Items whose verified owner confirmed they collected them.
       </p>
       {returned.length === 0 ? (
-        <p className="mt-4 rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
-          Nothing has been marked as returned yet. Verify a match and collect your item to be the
-          first.
-        </p>
+        <div className="mt-4 space-y-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-3">
+            <CircleCheck className="size-5 shrink-0 text-success/75" aria-hidden />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">Blue Hydro Flask Bottle</p>
+              <p className="truncate text-xs text-muted-foreground">
+                Found at Library · confirmed via 4-digit Desk PIN
+              </p>
+            </div>
+            <Badge variant="outline" className="border-border text-[10px] text-muted-foreground">
+              Sample step 4
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Example handover — verify a match and enter your Desk PIN to log your real return here.
+          </p>
+        </div>
       ) : (
         <ul className="mt-4 divide-y divide-border">
           {returned.map((it) => (
@@ -380,7 +406,13 @@ function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
 
 const ALL = "all";
 
-function FoundBrowser({ items }: { items: PublicFoundItem[] }) {
+function FoundBrowser({
+  items,
+  highlightSample,
+}: {
+  items: PublicFoundItem[];
+  highlightSample: { label: string; needle: string } | null;
+}) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const q = search.q ?? "";
@@ -470,27 +502,43 @@ function FoundBrowser({ items }: { items: PublicFoundItem[] }) {
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((it) => {
             const ageNudge = itemAgeStatus(it.foundAt, it.status);
+            const matchesSample =
+              highlightSample !== null &&
+              `${it.title} ${it.publicDescription} ${it.category}`
+                .toLowerCase()
+                .includes(highlightSample.needle);
             return (
               <li
                 key={it.id}
-                className="rounded-2xl border border-border bg-card p-4 transition-shadow hover:shadow-card"
+                className={`rounded-2xl border bg-card p-4 transition-shadow hover:shadow-card ${
+                  matchesSample
+                    ? "border-primary bg-primary/5 ring-1 ring-primary/50"
+                    : "border-border"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <CategoryIcon category={it.category} className="size-5" />
                   </span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      it.status === "available"
-                        ? "border-accent bg-accent/20 text-accent"
-                        : it.status === "returned"
-                          ? "border-success/40 bg-success/10 text-success"
-                          : "border-border bg-muted text-muted-foreground"
-                    }
-                  >
-                    {itemStatusLabel(it.status)}
-                  </Badge>
+                  <div className="flex flex-wrap items-center justify-end gap-1">
+                    {matchesSample && (
+                      <Badge className="bg-primary text-[10px] text-primary-foreground">
+                        Matches {highlightSample.label}
+                      </Badge>
+                    )}
+                    <Badge
+                      variant="outline"
+                      className={
+                        it.status === "available"
+                          ? "border-accent bg-accent/20 text-accent"
+                          : it.status === "returned"
+                            ? "border-success/40 bg-success/10 text-success"
+                            : "border-border bg-muted text-muted-foreground"
+                      }
+                    >
+                      {itemStatusLabel(it.status)}
+                    </Badge>
+                  </div>
                 </div>
                 <h3 className="mt-3 truncate font-semibold">{it.title}</h3>
                 <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">

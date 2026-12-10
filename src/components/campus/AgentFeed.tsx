@@ -14,7 +14,7 @@ import { toast } from "sonner";
 
 import { resetMyDemo } from "@/lib/campus.functions";
 import { agentLogsQuery } from "@/lib/campus.queries";
-import { useSessionLogIds, useTrackAgentAction } from "@/lib/session-feed";
+import { resetSessionFeedTracker, useSessionLogIds, useTrackAgentAction } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 const AGENTS: { name: string; short: string; icon: LucideIcon; text: string; bg: string }[] = [
@@ -41,7 +41,7 @@ const AGENTS: { name: string; short: string; icon: LucideIcon; text: string; bg:
   },
   {
     name: "Coordinator Agent",
-    short: "Coordinator",
+    short: "Coordinate",
     icon: Handshake,
     text: "text-agent-coordinator",
     bg: "bg-agent-coordinator",
@@ -65,10 +65,12 @@ export function AgentFeed({
   clientId,
   inDrawer = false,
   className,
+  onReset,
 }: {
   clientId: string | null;
   inDrawer?: boolean;
   className?: string;
+  onReset?: () => void;
 }) {
   const qc = useQueryClient();
   const reset = useServerFn(resetMyDemo);
@@ -77,6 +79,13 @@ export function AgentFeed({
     mutationFn: (data: Parameters<typeof reset>[0]) => track(() => reset(data)),
     onSuccess: (res) => {
       if (!res.ok) return void toast.error(res.error);
+      resetSessionFeedTracker();
+      try {
+        window.localStorage.removeItem("findlink-last-zone");
+      } catch {
+        /* storage unavailable */
+      }
+      onReset?.();
       toast.success("Demo reset. Your reports and alerts were cleared.");
       for (const key of ["my-cases", "found-items", "stats"])
         void qc.invalidateQueries({ queryKey: [key] });
@@ -137,7 +146,7 @@ export function AgentFeed({
               <li
                 key={a.name}
                 className={cn(
-                  "rounded-lg border px-1.5 py-2 text-center transition-colors",
+                  "rounded-lg border px-1 py-1.5 text-center transition-colors",
                   active ? "border-feed-foreground/40 bg-feed-foreground/10" : "border-feed-border",
                 )}
               >
@@ -145,7 +154,7 @@ export function AgentFeed({
                   className={cn("mx-auto size-4", a.text, active && "animate-pulse")}
                   aria-hidden
                 />
-                <p className="mt-1 truncate font-mono text-[10px] text-feed-muted">
+                <p className="mt-1 whitespace-nowrap font-mono text-[9.5px] tracking-tight text-feed-muted">
                   {i + 1}. {a.short}
                 </p>
               </li>

@@ -700,26 +700,40 @@ const SAMPLES = [
   {
     label: "Earbuds case",
     location: "Canteen",
+    minutesAgo: 90,
+    needle: "earbuds",
     text: "Black boAt earbuds case, I left it on a canteen table after lunch. It has a small sticker on the lid.",
   },
   {
     label: "Casio watch",
     location: "Sports Complex",
+    minutesAgo: 120,
+    needle: "casio",
     text: "Silver Casio digital watch with a green fabric strap, took it off during football practice.",
   },
   {
     label: "Keys",
     location: "Parking Lot",
+    minutesAgo: 60,
+    needle: "key",
     text: "Bunch of three keys with a superhero keychain, probably dropped near my bike.",
   },
   {
     label: "Student ID",
     location: "Block A",
+    minutesAgo: 150,
+    needle: "id",
     text: "My student ID card on a blue lanyard, lost somewhere between classes.",
   },
 ] as const;
 
-export function LostForm({ clientId }: { clientId: string | null }) {
+export function LostForm({
+  clientId,
+  onSampleSelect,
+}: {
+  clientId: string | null;
+  onSampleSelect?: (sample: { label: string; needle: string } | null) => void;
+}) {
   const qc = useQueryClient();
   const send = useServerFn(submitLost);
   const track = useTrackAgentAction();
@@ -762,6 +776,7 @@ export function LostForm({ clientId }: { clientId: string | null }) {
       setImageSignals(undefined);
       setDescription("");
       setTouched(false);
+      onSampleSelect?.(null);
       void qc.invalidateQueries({ queryKey: ["my-cases"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
     },
@@ -804,6 +819,8 @@ export function LostForm({ clientId }: { clientId: string | null }) {
             onClick={() => {
               setDescription(s.text);
               setLocation(s.location);
+              setWhen(toLocalInputValue(new Date(Date.now() - s.minutesAgo * 60_000)));
+              onSampleSelect?.({ label: s.label, needle: s.needle });
             }}
             className="rounded-full border border-border bg-secondary px-3 py-1.5 text-xs font-medium transition-colors hover:border-primary hover:text-primary"
           >
@@ -816,10 +833,12 @@ export function LostForm({ clientId }: { clientId: string | null }) {
             onClick={() => {
               setDescription("");
               setLocation("");
+              setWhen(toLocalInputValue(new Date()));
               setImage(null);
               setTouched(false);
               setNoMatch(false);
               setConfirmation(null);
+              onSampleSelect?.(null);
             }}
             className="ml-auto flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
