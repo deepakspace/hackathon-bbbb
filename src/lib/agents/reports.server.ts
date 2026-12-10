@@ -1,6 +1,7 @@
 // Server-only: the two report pipelines that chain the Vision, Verifier and Matcher agents.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { QUESTION_COUNT, isSurfacedMatch } from "../campus";
+import type { ImageSignals } from "../image";
 import { reportEmail } from "../report-confirmation";
 import { AgentFailure, log } from "./llm.server";
 import { breakdownOf, matcherAgent, type FoundSide } from "./matcher.server";
@@ -19,6 +20,8 @@ import { attributeCount, readAttributes, visionAgent } from "./vision.server";
 
 // ---------- pipeline: found item ----------
 
+const AI_TOOL_TAGS = ["Midjourney", "DALL-E", "Stable Diffusion"] as const;
+
 export async function reportFound(input: {
   clientId: string;
   image: string;
@@ -27,20 +30,59 @@ export async function reportFound(input: {
   foundAt: string;
   finderName: string;
   finderContact: string;
+  imageSignals?: ImageSignals | undefined;
 }) {
   await assertCanReport(input.clientId);
   await log(
     "Vision Agent",
-    `New FOUND submission from ${input.location}. Inspecting photo…`,
+    `New FOUND submission from ${input.location}. Inspecting photo & authenticity…`,
     "running",
   );
+  if (
+    input.imageSignals?.softwareTag &&
+    AI_TOOL_TAGS.some((t) => input.imageSignals?.softwareTag?.includes(t))
+  ) {
+    await log(
+      "Vision Agent",
+      `Blocked upload — detected AI generator metadata (${input.imageSignals.softwareTag}).`,
+      "error",
+    );
+    throw new AgentFailure(
+      "This image carries AI-generation metadata. Please upload a real photo of the found item.",
+    );
+  }
   const attrs = await visionAgent({
     kind: "found",
     image: input.image,
     note: input.note,
     location: input.location,
     when: input.foundAt,
+    imageSignals: input.imageSignals,
   });
+  if (attrs.authenticity === "ai_generated" || attrs.authenticity === "stock_or_web") {
+    await log(
+      "Vision Agent",
+      `Blocked suspicious found photo (${attrs.authenticity.replaceAll("_", " ")}) before sealing.`,
+      "error",
+    );
+    throw new AgentFailure(
+      "This looks like a stock photo or AI-generated image rather than a real photo of a found item. Please take a real photo of the item.",
+    );
+  }
+  const piiRedacted = Boolean(attrs.pii_detected || input.imageSignals?.piiRedacted);
+  const piiTypes = attrs.pii_types ?? [];
+  if (piiRedacted) {
+    await log(
+      "Vision Agent",
+      `PII auto-redacted by Vision Agent (${piiTypes.join(", ") || "sensitive details"}) before sealing.`,
+    );
+  } else if (attrs.authenticity === "screenshot" || input.imageSignals?.likelyScreenshot) {
+    await log(
+      "Vision Agent",
+      "Authenticity check: screenshot detected — noted for Verifier Agent.",
+      "warn",
+    );
+  }
   await log(
     "Vision Agent",
     `Extracted ${attributeCount(attrs)} attributes → ${attrs.category}${attrs.brand ? ` · ${attrs.brand}` : ""}${attrs.primary_color ? ` · ${attrs.primary_color}` : ""} · ${attrs.distinctive_marks.length} distinctive marks (kept private).`,
@@ -167,7 +209,14 @@ export async function reportFound(input: {
     name: input.finderName,
     location: input.location,
   });
-  return { item: toPublicItem(row), attributeCount: attributeCount(attrs), alerts, confirmation };
+  return {
+    item: toPublicItem(row),
+    attributeCount: attributeCount(attrs),
+    alerts,
+    confirmation,
+    piiRedacted,
+    piiTypes,
+  };
 }
 
 // ---------- pipeline: lost item ----------
@@ -180,6 +229,7 @@ export async function reportLost(input: {
   lostAt: string;
   ownerName: string;
   ownerContact: string;
+  imageSignals?: ImageSignals | undefined;
 }) {
   await assertCanReport(input.clientId);
   await log(
@@ -193,7 +243,16 @@ export async function reportLost(input: {
     note: input.description,
     location: input.location,
     when: input.lostAt,
+    imageSignals: input.imageSignals,
   });
+  const piiRedacted = Boolean(attrs.pii_detected || input.imageSignals?.piiRedacted);
+  const piiTypes = attrs.pii_types ?? [];
+  if (piiRedacted) {
+    await log(
+      "Vision Agent",
+      `PII auto-redacted by Vision Agent (${piiTypes.join(", ") || "sensitive details"}).`,
+    );
+  }
   await log(
     "Vision Agent",
     `Extracted ${attributeCount(attrs)} attributes → ${attrs.category}${attrs.brand ? ` · ${attrs.brand}` : ""}${attrs.primary_color ? ` · ${attrs.primary_color}` : ""}.`,
@@ -302,5 +361,7 @@ export async function reportLost(input: {
     lostTitle: attrs.title,
     matches: await matchViewsFor(input.clientId, report.id),
     confirmation,
+    piiRedacted,
+    piiTypes,
   };
 }

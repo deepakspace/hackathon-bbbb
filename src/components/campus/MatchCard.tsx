@@ -4,21 +4,27 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
   MapPin,
   MessageSquareText,
+  QrCode,
   ShieldCheck,
   ShieldX,
 } from "lucide-react";
+import QRCode from "qrcode";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   canMarkReturned,
   explainMatch,
+  itemAgeStatus,
   MATCH_THRESHOLD,
   MAX_VERIFY_ATTEMPTS,
   type MatchView,
@@ -26,9 +32,12 @@ import {
   type SignalLevel,
 } from "@/lib/campus";
 import { confirmReturned } from "@/lib/campus.functions";
+import { getDeviceFingerprint } from "@/lib/fingerprint";
+import { useTrackAgentAction } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 import { CategoryIcon, TimeAgo } from "./bits";
+import { LostPosterDialog } from "./LostPosterDialog";
 
 const LEVEL_TONE: Record<SignalLevel, string> = {
   Strong: "bg-success/15 text-success",
@@ -37,19 +46,63 @@ const LEVEL_TONE: Record<SignalLevel, string> = {
 };
 
 export function HandoverPanel({ match }: { match: MatchView }) {
-  if (!match.handover) return null;
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const handover = match.handover;
+  useEffect(() => {
+    if (!handover) return;
+    let cancelled = false;
+    const payload = JSON.stringify({
+      app: "FindLink",
+      matchId: match.matchId,
+      spot: handover.spot,
+      pin: handover.pin ?? null,
+    });
+    void QRCode.toDataURL(payload, {
+      width: 160,
+      margin: 1,
+      color: { dark: "#111110", light: "#FEFCE8" },
+    }).then((url) => {
+      if (!cancelled) setQrUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [match.matchId, handover]);
+
+  if (!handover) return null;
   return (
     <div className="rounded-xl border border-success/30 bg-success/10 p-4">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-success">
-        <ShieldCheck className="size-4" aria-hidden /> Ownership verified · Safe handover
-      </p>
-      <p className="mt-2 font-display text-lg font-semibold">
-        Meet at {match.handover.spot}, {match.handover.timeText}
-      </p>
-      <p className="mt-1 text-sm text-muted-foreground">{match.handover.instructions}</p>
-      {match.finderName && (
-        <p className="mt-1 text-sm text-muted-foreground">Handed in by {match.finderName}.</p>
-      )}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-success">
+            <ShieldCheck className="size-4" aria-hidden /> Ownership verified · Safe handover
+          </p>
+          <p className="mt-2 font-display text-lg font-semibold">
+            Meet at {handover.spot}, {handover.timeText}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{handover.instructions}</p>
+          {match.finderName && (
+            <p className="mt-1 text-sm text-muted-foreground">Handed in by {match.finderName}.</p>
+          )}
+          {handover.pin && (
+            <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-success/40 bg-background/80 px-3 py-1.5 text-xs">
+              <KeyRound className="size-3.5 text-success" aria-hidden />
+              <span className="text-muted-foreground">Handover PIN:</span>
+              <span className="font-mono text-base font-bold tracking-widest text-foreground">
+                {handover.pin}
+              </span>
+            </p>
+          )}
+        </div>
+        {qrUrl && (
+          <div className="shrink-0 rounded-xl border border-border bg-[#FEFCE8] p-2 text-center">
+            <img src={qrUrl} alt="Handover verification QR pass" className="size-20" />
+            <p className="mt-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#111110]">
+              Desk Pass
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -88,12 +141,15 @@ export const SEALED_NOTE =
 function ReturnedControl({ match, clientId }: { match: MatchView; clientId: string | null }) {
   const qc = useQueryClient();
   const send = useServerFn(confirmReturned);
+  const track = useTrackAgentAction();
+  const [pinInput, setPinInput] = useState("");
+  const requiredPin = match.handover?.pin;
   const mark = useMutation({
-    mutationFn: send,
+    mutationFn: (data: Parameters<typeof send>[0]) => track(() => send(data)),
     onSuccess: (res) => {
       if (!res.ok) return void toast.error(res.error);
       toast.success("Marked as returned. Glad you got it back!");
-      for (const key of ["my-cases", "found-items", "stats", "agent-logs"])
+      for (const key of ["my-cases", "found-items", "stats"])
         void qc.invalidateQueries({ queryKey: [key] });
     },
     onError: () => toast.error("Could not update this item. Please try again."),
@@ -108,16 +164,43 @@ function ReturnedControl({ match, clientId }: { match: MatchView; clientId: stri
   }
   if (!canMarkReturned(match.status, match.item.status)) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-3">
+    <div className="space-y-2.5 rounded-xl bg-muted p-3">
       <p className="min-w-0 text-sm text-muted-foreground">
-        Next step: collect it at the handover spot with your ID, then confirm here.
+        Next step: collect it at the handover spot with your ID
+        {requiredPin
+          ? ", then enter the 4-digit handover PIN shown above to confirm."
+          : ", then confirm here."}
       </p>
-      <Button
-        disabled={!clientId || mark.isPending}
-        onClick={() => clientId && mark.mutate({ data: { clientId, matchId: match.matchId } })}
-      >
-        {mark.isPending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark as returned
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {requiredPin && (
+          <Input
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="4-digit PIN"
+            aria-label="4-digit handover PIN"
+            className="h-10 w-32 bg-background text-center font-mono tracking-widest"
+          />
+        )}
+        <Button
+          disabled={!clientId || mark.isPending || (Boolean(requiredPin) && pinInput.length !== 4)}
+          onClick={() =>
+            clientId &&
+            mark.mutate({
+              data: {
+                clientId,
+                matchId: match.matchId,
+                deviceHash: getDeviceFingerprint(),
+                ...(requiredPin ? { pin: pinInput } : {}),
+              },
+            })
+          }
+        >
+          {mark.isPending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Mark as
+          returned
+        </Button>
+      </div>
     </div>
   );
 }
@@ -133,9 +216,11 @@ export function MatchCard({
   clientId: string | null;
   onVerify: () => void;
 }) {
+  const [posterOpen, setPosterOpen] = useState(false);
   const verified = match.status === "verified";
   const locked = match.status === "locked";
   const claimedByOther = !verified && match.item.status !== "available";
+  const ageNudge = itemAgeStatus(match.item.foundAt, match.item.status);
   return (
     <article className="rounded-2xl border border-border bg-card p-5 shadow-card">
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-4">
@@ -163,6 +248,18 @@ export function MatchCard({
               <Clock className="size-3.5" aria-hidden /> found <TimeAgo iso={match.item.foundAt} />
             </span>
           </p>
+          {ageNudge && (
+            <p
+              className={cn(
+                "mt-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                ageNudge.urgent
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : "border-agent-matcher/40 bg-agent-matcher/10 text-agent-matcher",
+              )}
+            >
+              {ageNudge.label}
+            </p>
+          )}
         </div>
       </div>
 
@@ -248,14 +345,28 @@ export function MatchCard({
                   </span>
                 </span>
               </p>
-              <Button onClick={onVerify}>
-                <ShieldCheck /> Verify ownership
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={onVerify}>
+                  <ShieldCheck /> Verify ownership
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setPosterOpen(true)}>
+                  <QrCode /> Lost Poster
+                </Button>
+              </div>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">{SEALED_NOTE}</p>
           </div>
         )}
       </div>
+      {typeof window !== "undefined" && (
+        <LostPosterDialog
+          open={posterOpen}
+          onClose={() => setPosterOpen(false)}
+          title={match.lostTitle}
+          location={match.item.location}
+          link={window.location.origin}
+        />
+      )}
     </article>
   );
 }

@@ -50,7 +50,9 @@ export const submitLost = createServerFn({ method: "POST" })
 
 export const beginVerification = createServerFn({ method: "POST" })
   .inputValidator((d) => matchActionSchema.parse(d))
-  .handler(({ data }) => run(() => startVerification(data.matchId, data.clientId)));
+  .handler(({ data }) =>
+    run(() => startVerification(data.matchId, data.clientId, data.deviceHash)),
+  );
 
 export const answerVerification = createServerFn({ method: "POST" })
   .inputValidator((d) => verificationAnswerSchema.parse(d))
@@ -58,7 +60,7 @@ export const answerVerification = createServerFn({ method: "POST" })
 
 export const confirmReturned = createServerFn({ method: "POST" })
   .inputValidator((d) => matchActionSchema.parse(d))
-  .handler(({ data }) => run(() => markReturned(data.matchId, data.clientId)));
+  .handler(({ data }) => run(() => markReturned(data.matchId, data.clientId, data.pin)));
 
 export const getStats = createServerFn({ method: "GET" }).handler(() => campusStats());
 

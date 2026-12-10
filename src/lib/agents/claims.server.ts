@@ -6,16 +6,26 @@ import {
   QUESTION_COUNT,
   canMarkReturned,
   decideVerdict,
+  generateHandoverPin,
   nextMatchStatus,
   type Handover,
 } from "../campus";
 import { planHandover } from "./coordinator.server";
 import { AgentFailure, log } from "./llm.server";
+import {
+  assertActorAllowed,
+  assertItemCooldownClear,
+  maybeTriggerItemCooldown,
+  recordActorFailure,
+  verificationActorKey,
+} from "./rate-limit.server";
 import { mustSave, ownedMatch, signedPhoto, toJson } from "./records.server";
-import { gradeAnswers, reviewProof, storedQuestions } from "./verifier.server";
+import { gradeAnswersWithConfidence, reviewProof, storedQuestions } from "./verifier.server";
 
-export async function startVerification(matchId: string, clientId: string) {
+export async function startVerification(matchId: string, clientId: string, deviceHash?: string) {
   const { match } = await ownedMatch(matchId, clientId);
+  assertItemCooldownClear(match.found_item_id);
+  assertActorAllowed(verificationActorKey(deviceHash));
   const { data: secret } = await supabaseAdmin
     .from("found_item_secrets")
     .select("questions")
@@ -44,8 +54,12 @@ export async function gradeVerification(input: {
   answers: string[];
   localTime: string;
   proof: string[];
+  deviceHash?: string | undefined;
 }) {
   const { match, report } = await ownedMatch(input.matchId, input.clientId);
+  const actorKey = verificationActorKey(input.deviceHash);
+  assertItemCooldownClear(match.found_item_id);
+  assertActorAllowed(actorKey);
   if (match.status === "verified") throw new AgentFailure("This item is already verified.");
   if (match.status !== "pending" || match.attempts >= MAX_VERIFY_ATTEMPTS)
     throw new AgentFailure(
@@ -77,26 +91,53 @@ export async function gradeVerification(input: {
 
   await log(
     "Verifier Agent",
-    "Grading the claimant's answers against the sealed details…",
+    "Grading the claimant's answers against the sealed details (semantic check)…",
     "running",
   );
-  const verdict = decideVerdict(await gradeAnswers(qs.data, input.answers));
+  const graded = await gradeAnswersWithConfidence(qs.data, input.answers);
+  const verdict = decideVerdict(graded.correct);
   const attempts = match.attempts + 1;
   const status = nextMatchStatus(verdict, attempts);
   const attemptsLeft = Math.max(0, MAX_VERIFY_ATTEMPTS - attempts);
 
   if (verdict === "rejected") {
     mustSave(await supabaseAdmin.from("matches").update({ attempts, status }).eq("id", match.id));
+    recordActorFailure(actorKey);
+    const { data: itemMatches } = await supabaseAdmin
+      .from("matches")
+      .select("attempts, status")
+      .eq("found_item_id", match.found_item_id);
+    const totalFailed = (itemMatches ?? [])
+      .filter((m) => m.status !== "verified")
+      .reduce((sum, m) => sum + m.attempts, 0);
+    const cooldownSet = maybeTriggerItemCooldown(match.found_item_id, totalFailed);
     await log(
       "Verifier Agent",
-      `REJECTED — answers did not match. ${attemptsLeft > 0 ? `${attemptsLeft} attempt(s) left.` : "Match locked to block fraud."}`,
+      `Semantic match: ${graded.confidence}% — REJECTED. ${
+        cooldownSet
+          ? "Repeated failed claims triggered a temporary item cooldown."
+          : attemptsLeft > 0
+            ? `${attemptsLeft} attempt(s) left.`
+            : "Match locked to block fraud."
+      }`,
       "error",
     );
-    return { verdict, attemptsLeft, handover: null, photoUrl: null, finderName: null, proofReview };
+    return {
+      verdict,
+      confidence: graded.confidence,
+      attemptsLeft,
+      handover: null,
+      photoUrl: null,
+      finderName: null,
+      proofReview,
+    };
   }
 
-  await log("Verifier Agent", "VERIFIED — both answers match. Unlocking item for the owner.");
-  await log("Coordinator Agent", "Planning a safe handover spot and time…", "running");
+  await log(
+    "Verifier Agent",
+    `Semantic match: ${graded.confidence}% — VERIFIED. Both answers match the sealed details. Unlocking item for the owner.`,
+  );
+  await log("Coordinator Agent", "Planning a safe handover spot, time, and desk PIN…", "running");
   const plan = await planHandover({
     itemTitle: item.title,
     foundAt: item.location,
@@ -104,10 +145,12 @@ export async function gradeVerification(input: {
     finderName: secret.finder_name,
     localTime: input.localTime,
   });
+  const pin = generateHandoverPin();
   const handover: Handover = {
     spot: plan.spot,
     timeText: plan.time_text,
     instructions: plan.instructions,
+    pin,
   };
 
   mustSave(
@@ -163,6 +206,7 @@ export async function gradeVerification(input: {
 
   return {
     verdict,
+    confidence: graded.confidence,
     attemptsLeft,
     handover,
     photoUrl: await signedPhoto(secret.photo_ref),
@@ -171,9 +215,16 @@ export async function gradeVerification(input: {
   };
 }
 
-/** The verified owner confirms they collected the item; this is what counts as Returned. */
-export async function markReturned(matchId: string, clientId: string) {
+/** The verified owner confirms they collected the item; verifies the 4-digit desk PIN when supplied. */
+export async function markReturned(matchId: string, clientId: string, pin?: string) {
   const { match } = await ownedMatch(matchId, clientId);
+  const storedPin =
+    match.handover && typeof match.handover === "object" && "pin" in match.handover
+      ? (match.handover as { pin?: unknown }).pin
+      : undefined;
+  if (pin !== undefined && typeof storedPin === "string" && pin !== storedPin) {
+    throw new AgentFailure("That 4-digit handover PIN does not match this handover pass.");
+  }
   const { data: item } = await supabaseAdmin
     .from("found_items")
     .select("id, title, status")

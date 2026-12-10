@@ -25,6 +25,9 @@ export const MATCH_THRESHOLD = 40;
 /** A claimant gets this many tries at the secret questions before the match locks. */
 export const MAX_VERIFY_ATTEMPTS = 3;
 export const QUESTION_COUNT = 2;
+/** Cross-session item-level brute-force cooldown threshold and duration. */
+export const ITEM_COOLDOWN_ATTEMPTS = 6;
+export const ITEM_COOLDOWN_MINUTES = 15;
 
 export type AgentName = "Vision Agent" | "Matcher Agent" | "Verifier Agent" | "Coordinator Agent";
 export type LogStatus = "running" | "success" | "warn" | "error";
@@ -53,6 +56,25 @@ export function canMarkReturned(matchStatus: string, itemStatus: string): boolea
 export function itemStatusLabel(status: string): string {
   if (status === "available") return "Waiting for owner";
   return status === "returned" ? "Returned" : "Owner verified · handover pending";
+}
+
+/** Report text limits shared between the forms and server schemas. */
+export const LOST_DESCRIPTION_MIN = 5;
+export const LOST_DESCRIPTION_MAX = 800;
+export const FOUND_NOTE_MAX = 600;
+
+/** Inline validation for a lost-item description; optional when a photo is attached. */
+export function lostDescriptionProblem(description: string, hasPhoto: boolean): string | null {
+  const len = description.trim().length;
+  if (len > LOST_DESCRIPTION_MAX) return `Please keep it under ${LOST_DESCRIPTION_MAX} characters.`;
+  if (!hasPhoto && len < LOST_DESCRIPTION_MIN)
+    return `Add at least ${LOST_DESCRIPTION_MIN} characters or attach a photo.`;
+  return null;
+}
+
+/** Inline validation for a report's required campus location. */
+export function locationProblem(location: string): string | null {
+  return location.trim().length >= 2 ? null : "Please choose a campus location.";
 }
 
 /** A report contact is optional, but when given it must be an email address or a phone number. */
@@ -160,6 +182,35 @@ export interface Handover {
   spot: string;
   timeText: string;
   instructions: string;
+  pin?: string | undefined;
+}
+
+/** 4-digit physical handover PIN shared between finder, desk, and verified owner. */
+export function generateHandoverPin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+/** Auto-escalation / expiry nudge for unclaimed found items. */
+export function itemAgeStatus(
+  foundAtIso: string,
+  status: string,
+  now = Date.now(),
+): { label: string; urgent: boolean } | null {
+  if (status !== "available") return null;
+  const ts = Date.parse(foundAtIso);
+  if (!Number.isFinite(ts)) return null;
+  const ageHours = (now - ts) / 3_600_000;
+  if (ageHours >= 72) {
+    return { label: "Auto-escalated to Campus Security Desk", urgent: true };
+  }
+  if (ageHours >= 36) {
+    const remaining = Math.max(1, Math.round(72 - ageHours));
+    return {
+      label: `Auto-escalating to Campus Security Desk in ${remaining}h`,
+      urgent: false,
+    };
+  }
+  return null;
 }
 
 export interface MatchView {

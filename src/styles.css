@@ -84,6 +84,7 @@
   --color-agent-matcher: var(--agent-matcher);
   --color-agent-verifier: var(--agent-verifier);
   --color-agent-coordinator: var(--agent-coordinator);
+  --color-session: var(--session);
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -123,11 +124,17 @@
   --agent-matcher: oklch(0.8 0.15 75);
   --agent-verifier: oklch(0.9 0.012 95);
   --agent-coordinator: var(--success);
+  --session: oklch(0.76 0.14 225);
   --gradient-brand: linear-gradient(135deg, var(--primary), var(--primary-glow));
   --hero: oklch(0.17 0.009 95);
   --hero-foreground: var(--foreground);
   --hero-muted: oklch(0.79 0.018 95);
-  --gradient-hero: linear-gradient(120deg, oklch(0.16 0.004 95), oklch(0.2 0.02 95) 70%, oklch(0.3 0.06 95));
+  --gradient-hero: linear-gradient(
+    120deg,
+    oklch(0.16 0.004 95),
+    oklch(0.2 0.02 95) 70%,
+    oklch(0.3 0.06 95)
+  );
   --shadow-card: 0 1px 0 oklch(1 0 0 / 3%), 0 12px 32px -18px oklch(0 0 0 / 60%);
   --chart-1: var(--primary);
   --chart-2: var(--accent);
@@ -201,13 +208,20 @@
   z-index: 40;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(180px circle at var(--cursor-x, -300px) var(--cursor-y, -300px), var(--cursor-light-color), transparent 75%);
+  background: radial-gradient(
+    180px circle at var(--cursor-x, -300px) var(--cursor-y, -300px),
+    var(--cursor-light-color),
+    transparent 75%
+  );
   transition: opacity 180ms ease-out;
 }
 
-.cursor-light[data-active="true"] { opacity: 1; }
-
-@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
-  .cursor-light { display: none; }
+.cursor-light[data-active="true"] {
+  opacity: 1;
 }
 
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .cursor-light {
+    display: none;
+  }
+}

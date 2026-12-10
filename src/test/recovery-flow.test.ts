@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_VERIFY_ATTEMPTS, QUESTION_COUNT, REPORTS_PER_HOUR } from "@/lib/campus";
+import { resetThrottleStateForTests } from "@/lib/agents/rate-limit.server";
 import { resetDb, rowsOf } from "./fake-db";
 
 vi.mock("@/integrations/supabase/client.server", async () => ({
@@ -127,6 +128,7 @@ async function matchedCase() {
 
 beforeEach(() => {
   resetDb();
+  resetThrottleStateForTests();
   model.confidence = 88;
   model.calls = [];
   model.fail = null;
@@ -155,11 +157,13 @@ describe("recovery flow, start to finish", () => {
 
     const right = await answer(match.matchId, ["Red Heart", "rk"]);
     expect(right.verdict).toBe("verified");
-    expect(right.handover).toEqual({
+    expect(right.confidence).toBe(100);
+    expect(right.handover).toMatchObject({
       spot: "Library help desk",
       timeText: "Today at 4:00 PM",
       instructions: "Bring your student ID.",
     });
+    expect(right.handover?.pin).toMatch(/^\d{4}$/);
     expect(right.photoUrl).toContain("https://signed.test/");
     expect(right.finderName).toBe("Arjun");
     expect(rowsOf("found_items")[0]).toMatchObject({ status: "claimed" });
@@ -175,7 +179,12 @@ describe("recovery flow, start to finish", () => {
     expect((await myCases(finder)).notifications).toHaveLength(1);
 
     expect((await campusStats()).returned).toBe(0);
-    await expect(markReturned(match.matchId, owner)).resolves.toEqual({ returned: true });
+    await expect(markReturned(match.matchId, owner, "0000")).rejects.toThrow(
+      "4-digit handover PIN",
+    );
+    await expect(markReturned(match.matchId, owner, right.handover?.pin)).resolves.toEqual({
+      returned: true,
+    });
     expect(rowsOf("found_items")[0]).toMatchObject({ status: "returned" });
     expect((await campusStats()).returned).toBe(1);
     await expect(markReturned(match.matchId, owner)).rejects.toBeInstanceOf(AgentFailure);

@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { resetMyDemo } from "@/lib/campus.functions";
 import { agentLogsQuery } from "@/lib/campus.queries";
+import { useSessionLogIds, useTrackAgentAction } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 const AGENTS: { name: string; short: string; icon: LucideIcon; text: string; bg: string }[] = [
@@ -60,20 +61,32 @@ function LogTime({ iso }: { iso: string }) {
   return <span className="shrink-0 text-[10px] text-feed-muted">{text}</span>;
 }
 
-export function AgentFeed({ clientId }: { clientId: string | null }) {
+export function AgentFeed({
+  clientId,
+  inDrawer = false,
+  className,
+}: {
+  clientId: string | null;
+  inDrawer?: boolean;
+  className?: string;
+}) {
   const qc = useQueryClient();
   const reset = useServerFn(resetMyDemo);
+  const track = useTrackAgentAction();
   const resetting = useMutation({
-    mutationFn: reset,
+    mutationFn: (data: Parameters<typeof reset>[0]) => track(() => reset(data)),
     onSuccess: (res) => {
       if (!res.ok) return void toast.error(res.error);
       toast.success("Demo reset. Your reports and alerts were cleared.");
-      for (const key of ["my-cases", "found-items", "agent-logs", "stats"])
+      for (const key of ["my-cases", "found-items", "stats"])
         void qc.invalidateQueries({ queryKey: [key] });
     },
     onError: () => toast.error("Could not reset the demo. Please try again."),
   });
   const { data: logs } = useSuspenseQuery(agentLogsQuery);
+  const sessionIds = useSessionLogIds(logs);
+  const [scope, setScope] = useState<"all" | "mine">("all");
+  const visibleLogs = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;
   const scroller = useRef<HTMLDivElement>(null);
   const last = logs[logs.length - 1];
   const activeAgent = last?.status === "running" ? last.agent : null;
@@ -81,16 +94,20 @@ export function AgentFeed({ clientId }: { clientId: string | null }) {
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [logs.length]);
+  }, [visibleLogs.length]);
 
   return (
     <aside
       data-tour="feed"
       aria-label="Admin live agent feed"
-      className="flex h-[32rem] flex-col overflow-hidden rounded-2xl border border-feed-border bg-feed text-feed-foreground shadow-card lg:h-[calc(100vh-7rem)]"
+      className={cn(
+        "flex h-[32rem] flex-col overflow-hidden rounded-2xl border border-feed-border bg-feed text-feed-foreground shadow-card lg:h-[calc(100vh-7rem)]",
+        inDrawer && "h-full rounded-none border-0 shadow-none lg:h-full",
+        className,
+      )}
     >
       <div className="border-b border-feed-border px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className={cn("flex items-center justify-between gap-2", inDrawer && "pr-9")}>
           <h2 className="flex items-center gap-2 text-sm font-semibold">
             <Activity className="size-4 text-agent-coordinator" aria-hidden />
             Admin · Live Agent Feed
@@ -137,13 +154,53 @@ export function AgentFeed({ clientId }: { clientId: string | null }) {
         </ol>
       </div>
 
-      <p className="border-b border-feed-border px-4 py-2 text-[11px] leading-relaxed text-feed-muted">
-        <span className="mr-1.5 rounded border border-feed-border px-1 py-px font-mono text-[9px] uppercase tracking-wider text-feed-foreground">
-          Sample activity
-        </span>
-        Anonymised agent steps from everyone trying the demo, not only you. No names, contacts or
-        hidden details appear here.
-      </p>
+      <div className="border-b border-feed-border px-4 py-2 text-[11px] leading-relaxed text-feed-muted">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded border border-feed-border px-1 py-px font-mono text-[9px] uppercase tracking-wider text-feed-foreground">
+              Sample activity
+            </span>
+            <span className="inline-flex items-center gap-1 rounded border border-session/40 bg-session/15 px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-session">
+              <span className="size-1.5 rounded-full bg-session" aria-hidden />
+              Your session
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="Filter agent feed"
+            className="inline-flex rounded-full border border-feed-border bg-background/50 p-0.5 font-mono text-[10px]"
+          >
+            <button
+              type="button"
+              aria-pressed={scope === "mine"}
+              onClick={() => setScope("mine")}
+              className={cn(
+                "rounded-full px-2 py-0.5 transition-colors",
+                scope === "mine"
+                  ? "bg-session/20 font-semibold text-session"
+                  : "text-feed-muted hover:text-feed-foreground",
+              )}
+            >
+              My Run ({logs.filter((l) => sessionIds.has(l.id)).length})
+            </button>
+            <button
+              type="button"
+              aria-pressed={scope === "all"}
+              onClick={() => setScope("all")}
+              className={cn(
+                "rounded-full px-2 py-0.5 transition-colors",
+                scope === "all"
+                  ? "bg-feed-foreground/15 font-semibold text-feed-foreground"
+                  : "text-feed-muted hover:text-feed-foreground",
+              )}
+            >
+              All Demo Activity
+            </button>
+          </div>
+        </div>
+        Anonymised agent steps from everyone trying the demo. Steps from your actions here are
+        highlighted in blue.
+      </div>
 
       <div
         ref={scroller}
@@ -153,24 +210,37 @@ export function AgentFeed({ clientId }: { clientId: string | null }) {
         tabIndex={0}
         className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3"
       >
-        {logs.length === 0 ? (
+        {visibleLogs.length === 0 ? (
           <p className="font-mono text-xs leading-relaxed text-feed-muted">
-            Agents are idle. Report a lost or found item and watch them collaborate here, step by
-            step.
+            {scope === "mine"
+              ? "No steps in your current session yet. Submit a report or verify a match to watch your pipeline run live."
+              : "Agents are idle. Report a lost or found item and watch them collaborate here, step by step."}
           </p>
         ) : (
-          logs.map((l) => {
+          visibleLogs.map((l) => {
             const agent = AGENTS.find((a) => a.name === l.agent);
             const st = STATUS[l.status] ?? STATUS["success"];
+            const mine = sessionIds.has(l.id);
             return (
-              <div key={l.id} className="animate-feed-in font-mono text-xs leading-relaxed">
-                <div className="flex items-center gap-2">
+              <div
+                key={l.id}
+                className={cn(
+                  "animate-feed-in font-mono text-xs leading-relaxed",
+                  mine && "rounded-r-lg border-l-2 border-session bg-session/10 px-2.5 py-1.5",
+                )}
+              >
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span
                     className={cn("size-1.5 shrink-0 rounded-full", agent?.bg ?? "bg-feed-muted")}
                   />
                   <span className={cn("font-medium", agent?.text ?? "text-feed-foreground")}>
                     [{l.agent}]
                   </span>
+                  {mine && (
+                    <span className="rounded border border-session/40 bg-session/20 px-1 py-px text-[9px] font-semibold tracking-wider text-session">
+                      YOU
+                    </span>
+                  )}
                   <LogTime iso={l.createdAt} />
                   <span
                     className={cn(

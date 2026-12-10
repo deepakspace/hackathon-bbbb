@@ -14,6 +14,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { MAX_VERIFY_ATTEMPTS, type Handover, type MatchView } from "@/lib/campus";
 import { answerVerification, beginVerification } from "@/lib/campus.functions";
+import { getDeviceFingerprint } from "@/lib/fingerprint";
+import { useTrackAgentAction } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 import { OwnershipProof } from "./OwnershipProof";
 
@@ -32,6 +34,7 @@ export function VerifyDialog({
   const qc = useQueryClient();
   const begin = useServerFn(beginVerification);
   const answer = useServerFn(answerVerification);
+  const track = useTrackAgentAction();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [questions, setQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<string[]>([]);
@@ -49,7 +52,7 @@ export function VerifyDialog({
   const say = (m: Msg) => setMsgs((prev) => [...prev, m]);
 
   const start = useMutation({
-    mutationFn: begin,
+    mutationFn: (data: Parameters<typeof begin>[0]) => track(() => begin(data)),
     onSuccess: (res) => {
       if (!res.ok) {
         say({ from: "agent", text: res.error, tone: "bad" });
@@ -81,9 +84,8 @@ export function VerifyDialog({
   });
 
   const grade = useMutation({
-    mutationFn: answer,
+    mutationFn: (data: Parameters<typeof answer>[0]) => track(() => answer(data)),
     onSuccess: (res) => {
-      void qc.invalidateQueries({ queryKey: ["agent-logs"] });
       if (!res.ok) {
         say({ from: "agent", text: res.error, tone: "bad" });
         setPhase("closed");
@@ -97,12 +99,12 @@ export function VerifyDialog({
       if (res.data.verdict === "verified" && res.data.handover) {
         say({
           from: "agent",
-          text: "Verified ✓ Both answers match the sealed details. The item is unlocked for you.",
+          text: `Verified ✓ Semantic match: ${res.data.confidence}%. Both answers match the sealed details — the item is unlocked for you.`,
           tone: "good",
         });
         say({
           from: "agent",
-          text: `Coordinator Agent here: meet at ${res.data.handover.spot}, ${res.data.handover.timeText}. ${res.data.handover.instructions}`,
+          text: `Coordinator Agent here: meet at ${res.data.handover.spot}, ${res.data.handover.timeText}. ${res.data.handover.instructions}${res.data.handover.pin ? ` Handover PIN: ${res.data.handover.pin}.` : ""}`,
           tone: "good",
         });
         setResult({ handover: res.data.handover, photoUrl: res.data.photoUrl });
@@ -134,7 +136,9 @@ export function VerifyDialog({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    start.mutate({ data: { clientId, matchId: match.matchId } });
+    start.mutate({
+      data: { clientId, matchId: match.matchId, deviceHash: getDeviceFingerprint() },
+    });
   }, [start, clientId, match.matchId]);
 
   useEffect(() => {
@@ -163,6 +167,7 @@ export function VerifyDialog({
         matchId: match.matchId,
         answers: next,
         proof,
+        deviceHash: getDeviceFingerprint(),
         localTime: new Date().toLocaleString("en-IN", {
           weekday: "long",
           hour: "numeric",

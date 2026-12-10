@@ -129,6 +129,7 @@ const storedHandover = z.object({
   spot: z.string(),
   timeText: z.string(),
   instructions: z.string(),
+  pin: z.string().optional(),
 });
 const storedBreakdown = z.object({
   semantic: z.number(),
@@ -291,7 +292,11 @@ export async function campusStats(): Promise<CampusStats> {
       count(supabaseAdmin.from("found_items").select("id", head).eq("status", "returned")),
       count(supabaseAdmin.from("matches").select("id", head)),
       count(
-        supabaseAdmin.from("matches").select("id", head).gt("attempts", 0).neq("status", "verified"),
+        supabaseAdmin
+          .from("matches")
+          .select("id", head)
+          .gt("attempts", 0)
+          .neq("status", "verified"),
       ),
     ]);
     return { waiting, returned, matches, blocked };

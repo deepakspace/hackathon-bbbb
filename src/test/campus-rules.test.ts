@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  LOST_DESCRIPTION_MAX,
+  LOST_DESCRIPTION_MIN,
   REPORTS_PER_HOUR,
   canMarkReturned,
   canSubmitReport,
   clampScore,
   contactProblem,
   decideVerdict,
+  generateHandoverPin,
   isSurfacedMatch,
+  itemAgeStatus,
+  locationProblem,
+  lostDescriptionProblem,
   nextMatchStatus,
 } from "@/lib/campus";
 
@@ -68,5 +74,44 @@ describe("report limit", () => {
     expect(canSubmitReport(0)).toBe(true);
     expect(canSubmitReport(9)).toBe(true);
     expect(canSubmitReport(10)).toBe(false);
+  });
+});
+
+describe("report inline validation", () => {
+  it("requires a campus location", () => {
+    expect(locationProblem("")).not.toBeNull();
+    expect(locationProblem(" ")).not.toBeNull();
+    expect(locationProblem("Library")).toBeNull();
+  });
+
+  it("requires a short description unless a photo is attached", () => {
+    expect(lostDescriptionProblem("", false)).not.toBeNull();
+    expect(lostDescriptionProblem("abc", false)).not.toBeNull();
+    expect(lostDescriptionProblem(" ".repeat(10), false)).not.toBeNull();
+    expect(lostDescriptionProblem("a".repeat(LOST_DESCRIPTION_MIN), false)).toBeNull();
+    expect(lostDescriptionProblem("", true)).toBeNull();
+    expect(lostDescriptionProblem("a".repeat(LOST_DESCRIPTION_MAX + 1), true)).not.toBeNull();
+  });
+});
+
+describe("handover pin and auto-expiry nudges", () => {
+  it("generates a 4-digit handover PIN", () => {
+    for (let i = 0; i < 10; i++) {
+      expect(generateHandoverPin()).toMatch(/^\d{4}$/);
+    }
+  });
+
+  it("surfaces auto-escalation nudges only for older available items", () => {
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    expect(itemAgeStatus("2026-12-10T00:00:00Z", "available", now)).toBeNull();
+    expect(itemAgeStatus("2026-12-08T12:00:00Z", "available", now)).toEqual({
+      label: "Auto-escalating to Campus Security Desk in 24h",
+      urgent: false,
+    });
+    expect(itemAgeStatus("2026-12-07T00:00:00Z", "available", now)).toEqual({
+      label: "Auto-escalated to Campus Security Desk",
+      urgent: true,
+    });
+    expect(itemAgeStatus("2026-12-07T00:00:00Z", "returned", now)).toBeNull();
   });
 });
