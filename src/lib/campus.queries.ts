@@ -5,7 +5,9 @@ import { getAgentLogs, getFoundItems, getMyCases, getStats } from "./campus.func
 export const foundItemsQuery = queryOptions({
   queryKey: ["found-items"],
   queryFn: () => getFoundItems(),
-  refetchInterval: 8000,
+  staleTime: 15_000,
+  refetchInterval: 15_000,
+  refetchIntervalInBackground: false,
   retry: 2,
   retryDelay: 400,
 });
@@ -13,7 +15,9 @@ export const foundItemsQuery = queryOptions({
 export const agentLogsQuery = queryOptions({
   queryKey: ["agent-logs"],
   queryFn: () => getAgentLogs(),
-  refetchInterval: 1500,
+  staleTime: 12_000,
+  refetchInterval: 4_500,
+  refetchIntervalInBackground: false,
   retry: 2,
   retryDelay: 400,
 });
@@ -22,14 +26,18 @@ export const myCasesQuery = (clientId: string) =>
   queryOptions({
     queryKey: ["my-cases", clientId],
     queryFn: () => getMyCases({ data: { clientId } }),
-    refetchInterval: 5000,
+    staleTime: 5_000,
+    refetchInterval: 8_000,
+    refetchIntervalInBackground: false,
     retry: 1,
   });
 
 export const statsQuery = queryOptions({
   queryKey: ["stats"],
   queryFn: () => getStats(),
-  refetchInterval: 5000,
+  staleTime: 12_000,
+  refetchInterval: 10_000,
+  refetchIntervalInBackground: false,
   retry: 2,
   retryDelay: 400,
 });

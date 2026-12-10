@@ -227,4 +227,64 @@ describe("Campus UI components & accessibility", () => {
       clearSimulatedLogs();
     });
   });
+
+  it("distinguishes simulated Judge Mode feed rows with a SIMULATED badge", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(
+      ["agent-logs"],
+      [
+        {
+          id: -1,
+          agent: "Vision Agent",
+          message: "[Judge Mode] Inspecting photo…",
+          status: "running",
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 5,
+          agent: "Matcher Agent",
+          message: "Live match scored 92%.",
+          status: "success",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    );
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentFeed clientId="client-1" scope="all" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByText("SIMULATED")).toHaveLength(1);
+    expect(screen.getByText("Live match scored 92%.")).toBeInTheDocument();
+  });
+
+  it("distinguishes simulated Judge Mode feed rows with a SIMULATED badge", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(
+      ["agent-logs"],
+      [
+        {
+          id: -1,
+          agent: "Vision Agent",
+          message: "[Judge Mode] Inspecting photo…",
+          status: "running",
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 5,
+          agent: "Matcher Agent",
+          message: "Live match scored 92%.",
+          status: "success",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    );
+    render(
+      <QueryClientProvider client={qc}>
+        <AgentFeed clientId="client-1" scope="all" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByText("SIMULATED")).toHaveLength(1);
+    expect(screen.getByText("Live match scored 92%.")).toBeInTheDocument();
+  });
 });

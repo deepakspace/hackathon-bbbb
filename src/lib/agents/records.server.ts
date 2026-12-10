@@ -346,7 +346,11 @@ export async function resetVisitor(clientId: string) {
       .eq("status", "verified");
     const itemIds = (won ?? []).map((m) => m.found_item_id);
     if (itemIds.length > 0)
-      await supabaseAdmin.from("found_items").update({ status: "available" }).in("id", itemIds);
+      await supabaseAdmin
+        .from("found_items")
+        .update({ status: "available" })
+        .in("id", itemIds)
+        .eq("status", "claimed");
     await supabaseAdmin.from("lost_reports").delete().in("id", reportIds);
   }
   const { data: mine } = await supabaseAdmin

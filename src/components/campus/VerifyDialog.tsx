@@ -283,7 +283,6 @@ export function VerifyDialog({
                   aria-label="Your answer"
                   maxLength={200}
                   disabled={phase !== "asking"}
-                  autoFocus
                 />
                 <Button
                   type="submit"

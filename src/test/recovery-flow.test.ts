@@ -105,6 +105,7 @@ const {
   myCases,
   reportFound,
   reportLost,
+  resetVisitor,
   startVerification,
 } = await import("@/lib/agents.server");
 
@@ -187,7 +188,7 @@ describe("recovery flow, start to finish", () => {
       rowsOf("agent_logs").some((l) => String(l["message"]).includes("Semantic match: 100%")),
     ).toBe(true);
     expect(right.handover).toMatchObject({
-      spot: "Library help desk",
+      spot: "Library Help Desk",
       timeText: "Today at 4:00 PM",
       instructions: "Bring your student ID.",
     });
@@ -409,5 +410,40 @@ describe("fraud and failure cases", () => {
     expect(res.item.publicDescription).not.toContain("9876543210");
     // Unredacted raw PII photo bytes are withheld from storage while questions remain sealed.
     expect(rowsOf("found_item_secrets")[0]).toMatchObject({ photo_ref: null });
+  });
+
+  it("enforces atomic single-winner verification on concurrent claims and preserves returned status across demo reset", async () => {
+    const { item } = await found();
+    const r1 = await lost();
+    const r2 = await reportLost({
+      clientId: stranger,
+      image: null,
+      description: "Black boAt earbuds case",
+      location: "Canteen",
+      lostAt: "2026-12-10T08:00:00.000Z",
+      ownerName: "Other",
+      ownerContact: "",
+    });
+    const m1 = r1.matches[0];
+    const m2 = r2.matches[0];
+    if (!m1 || !m2) throw new Error("expected two matches");
+
+    const settled = await Promise.allSettled([
+      answer(m1.matchId, ["red heart", "RK"], owner),
+      answer(m2.matchId, ["red heart", "RK"], stranger),
+    ]);
+    const wins = settled.filter((s) => s.status === "fulfilled");
+    const losses = settled.filter((s) => s.status === "rejected");
+    expect(wins).toHaveLength(1);
+    expect(losses).toHaveLength(1);
+
+    const winnerId = settled[0].status === "fulfilled" ? m1.matchId : m2.matchId;
+    const winnerClient = settled[0].status === "fulfilled" ? owner : stranger;
+    await markReturned(winnerId, winnerClient);
+    expect(rowsOf("found_items").find((row) => row["id"] === item.id)?.["status"]).toBe("returned");
+
+    // Resetting the winning visitor's demo must never reopen an already-returned physical item.
+    await resetVisitor(winnerClient);
+    expect(rowsOf("found_items").find((row) => row["id"] === item.id)?.["status"]).toBe("returned");
   });
 });

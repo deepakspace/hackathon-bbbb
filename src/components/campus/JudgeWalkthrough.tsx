@@ -197,7 +197,7 @@ export function JudgeWalkthrough({
             type="button"
             size="icon"
             variant="ghost"
-            className="size-8"
+            className="size-9"
             aria-label="Close Judge Mode simulation"
             onClick={() => {
               clearSimulatedLogs();

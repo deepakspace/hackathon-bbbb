@@ -51,16 +51,19 @@ export function VerifiedHandoverPass({
 
   useEffect(() => {
     let cancelled = false;
-    const payload = JSON.stringify({
-      app: "FindLink",
-      pass: shortPass,
-      matchId: passId,
-      spot,
-      pin: pin ?? null,
-    });
+    const qrTarget =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/?pass=${encodeURIComponent(shortPass)}&pin=${encodeURIComponent(pin ?? "")}`
+        : JSON.stringify({
+            app: "FindLink",
+            pass: shortPass,
+            matchId: passId,
+            spot,
+            pin: pin ?? null,
+          });
     void import("qrcode")
       .then(({ default: QRCode }) =>
-        QRCode.toDataURL(payload, {
+        QRCode.toDataURL(qrTarget, {
           width: 176,
           margin: 1,
           color: { dark: "#111110", light: "#FEFCE8" },
@@ -147,7 +150,14 @@ export function VerifiedHandoverPass({
 
         <div className="flex shrink-0 flex-col items-center self-center rounded-xl border border-border bg-[#FEFCE8] p-2.5 text-center shadow-sm">
           {qrUrl ? (
-            <img src={qrUrl} alt="Scannable Campus Desk QR pass" className="size-24" />
+            <img
+              src={qrUrl}
+              alt="Scannable Campus Desk QR pass"
+              width={96}
+              height={96}
+              decoding="async"
+              className="size-24"
+            />
           ) : (
             <div className="flex size-24 items-center justify-center font-mono text-[10px] text-[#111110]">
               Loading QR…

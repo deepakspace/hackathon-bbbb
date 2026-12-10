@@ -15,14 +15,15 @@ export const Route = createFileRoute("/lovable/email/transactional/preview")({
           return Response.json({ error: "Server configuration error" }, { status: 500 });
         }
 
-        // Verify the caller is authorized with LOVABLE_API_KEY using constant-time comparison.
-        const authHeader = request.headers.get("Authorization");
-        const token = authHeader?.replace(/^Bearer\s+/i, "") ?? "";
+        // Verify the caller is authorized with LOVABLE_API_KEY using an explicit Bearer token and constant-time comparison.
+        const authHeader = request.headers.get("Authorization") ?? "";
+        const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+        const token = bearerMatch?.[1] ?? "";
         let diff = token.length ^ apiKey.length;
         for (let i = 0; i < apiKey.length; i++) {
           diff |= (token.charCodeAt(i) || 0) ^ apiKey.charCodeAt(i);
         }
-        if (diff !== 0) {
+        if (!bearerMatch || diff !== 0) {
           return Response.json({ error: "Unauthorized" }, { status: 401 });
         }
 

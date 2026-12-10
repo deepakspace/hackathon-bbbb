@@ -100,7 +100,7 @@ export function OwnershipProof({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0"
+            className="size-9 shrink-0"
             disabled={disabled || busy}
             onClick={() => remove(file.id)}
             aria-label={`Remove ${file.name}`}

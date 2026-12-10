@@ -27,6 +27,41 @@ import { attributeCount, readAttributes, visionAgent } from "./vision.server";
 // ---------- pipeline: found item ----------
 
 const AI_TOOL_TAGS = ["Midjourney", "DALL-E", "Stable Diffusion"] as const;
+const MAX_MATCH_CANDIDATES = 15;
+const REVERSE_MATCH_CONCURRENCY = 4;
+
+function tokenSet(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 2),
+  );
+}
+
+/** Lightweight deterministic candidate ranking so LLM matching evaluates only top plausible records. */
+function selectTopCandidates<T>(
+  queryText: string,
+  queryLocation: string,
+  candidates: T[],
+  textOf: (c: T) => string,
+  locationOf: (c: T) => string,
+  limit = MAX_MATCH_CANDIDATES,
+): T[] {
+  if (candidates.length <= limit) return candidates;
+  const qTokens = tokenSet(queryText);
+  return [...candidates]
+    .map((c, idx) => {
+      let score = locationOf(c) === queryLocation ? 3 : 0;
+      for (const tok of tokenSet(textOf(c))) {
+        if (qTokens.has(tok)) score += 2;
+      }
+      return { c, idx, score };
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, limit)
+    .map((x) => x.c);
+}
 
 export async function reportFound(input: {
   clientId: string;
@@ -156,7 +191,11 @@ export async function reportFound(input: {
     finder_contact: reportEmail(input.finderContact) ?? input.finderContact,
     finder_client_id: input.clientId,
   });
-  if (sec.error) throw new Error(sec.error.message);
+  if (sec.error) {
+    await supabaseAdmin.from("found_items").delete().eq("id", itemId);
+    if (path) await supabaseAdmin.storage.from(BUCKET).remove([path]);
+    throw new Error(sec.error.message);
+  }
   await log(
     "Verifier Agent",
     `${QUESTION_COUNT} secret questions sealed for "${safeTitle}". Photo hidden from public view.`,
@@ -170,9 +209,16 @@ export async function reportFound(input: {
     .limit(40);
   let alerts = 0;
   if (open && open.length > 0) {
+    const candidates = selectTopCandidates(
+      `${safeTitle} ${attrs.category} ${attrs.brand} ${attrs.primary_color} ${attrs.private_details}`,
+      input.location,
+      open,
+      (lr) => `${lr.description} ${JSON.stringify(lr.attributes ?? {})}`,
+      (lr) => lr.location,
+    );
     await log(
       "Matcher Agent",
-      `Checking "${safeTitle}" against ${open.length} open lost report(s)…`,
+      `Checking "${safeTitle}" against ${candidates.length} open lost report(s)…`,
       "running",
     );
     const foundSide: FoundSide = {
@@ -186,44 +232,51 @@ export async function reportFound(input: {
       privateDetails: attrs.private_details,
       marks: attrs.distinctive_marks,
     };
-    for (const lr of open) {
-      const raw = await matcherAgent(
-        {
-          description: lr.description,
-          attributes: readAttributes(lr.attributes, lr.description.slice(0, 40)),
-          location: lr.location,
-          lostAt: lr.lost_at,
-        },
-        [foundSide],
-        () => itemId,
+    for (let i = 0; i < candidates.length; i += REVERSE_MATCH_CONCURRENCY) {
+      const slice = candidates.slice(i, i + REVERSE_MATCH_CONCURRENCY);
+      const batchResults = await Promise.all(
+        slice.map(async (lr) => {
+          const raw = await matcherAgent(
+            {
+              description: lr.description,
+              attributes: readAttributes(lr.attributes, lr.description.slice(0, 40)),
+              location: lr.location,
+              lostAt: lr.lost_at,
+            },
+            [foundSide],
+            () => itemId,
+          );
+          return { lr, top: raw[0] };
+        }),
       );
-      const top = raw[0];
-      if (!top || !isSurfacedMatch(top.confidence)) continue;
-      const { data: m } = await supabaseAdmin
-        .from("matches")
-        .insert({
-          lost_report_id: lr.id,
-          found_item_id: itemId,
-          confidence: top.confidence,
-          reasoning: top.reasoning,
-          breakdown: toJson(breakdownOf(top)),
-        })
-        .select("id")
-        .single();
-      if (!m) continue;
-      alerts++;
-      await supabaseAdmin.from("notifications").insert({
-        client_id: lr.client_id,
-        match_id: m.id,
-        channel: "in_app",
-        recipient: lr.owner_name,
-        title: `Possible match: ${top.confidence}% for your lost item`,
-        body: `Something handed in at ${input.location} looks like what you reported. Answer the security questions to claim it.`,
-      });
-      await log(
-        "Matcher Agent",
-        `${top.confidence}% match found with an open lost report → owner alerted.`,
-      );
+      for (const { lr, top } of batchResults) {
+        if (!top || !isSurfacedMatch(top.confidence)) continue;
+        const { data: m } = await supabaseAdmin
+          .from("matches")
+          .insert({
+            lost_report_id: lr.id,
+            found_item_id: itemId,
+            confidence: top.confidence,
+            reasoning: top.reasoning,
+            breakdown: toJson(breakdownOf(top)),
+          })
+          .select("id")
+          .single();
+        if (!m) continue;
+        alerts++;
+        await supabaseAdmin.from("notifications").insert({
+          client_id: lr.client_id,
+          match_id: m.id,
+          channel: "in_app",
+          recipient: lr.owner_name,
+          title: `Possible match: ${top.confidence}% for your lost item`,
+          body: `Something handed in at ${input.location} looks like what you reported. Answer the security questions to claim it.`,
+        });
+        await log(
+          "Matcher Agent",
+          `${top.confidence}% match found with an open lost report → owner alerted.`,
+        );
+      }
     }
     if (alerts === 0)
       await log(
@@ -320,7 +373,14 @@ export async function reportLost(input: {
     .select("*")
     .eq("status", "available")
     .limit(60);
-  const available = items ?? [];
+  const available = selectTopCandidates(
+    `${input.description} ${attrs.title} ${attrs.category} ${attrs.brand} ${attrs.primary_color}`,
+    input.location,
+    items ?? [],
+    (i) =>
+      `${i.title} ${i.category} ${i.brand ?? ""} ${i.primary_color ?? ""} ${i.public_description}`,
+    (i) => i.location,
+  );
   await log(
     "Matcher Agent",
     `Comparing against ${available.length} found item(s): semantics, visual attributes, location, time window…`,

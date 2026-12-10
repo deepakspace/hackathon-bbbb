@@ -155,36 +155,59 @@ export async function gradeVerification(input: {
     };
   }
 
-  await log(
-    "Verifier Agent",
-    `Semantic match: ${graded.confidence}% — VERIFIED. Both answers match the sealed details. Unlocking item for the owner.`,
-  );
-  await log("Coordinator Agent", "Planning a safe handover spot, time, and desk PIN…", "running");
-  const plan = await planHandover({
-    itemTitle: item.title,
-    foundAt: item.location,
-    ownerName: report.owner_name,
-    finderName: secret.finder_name,
-    localTime: input.localTime,
-  });
-  const pin = generateHandoverPin();
-  const handover: Handover = {
-    spot: plan.spot,
-    timeText: plan.time_text,
-    instructions: plan.instructions,
-    pin,
-  };
+  const claim = await supabaseAdmin
+    .from("found_items")
+    .update({ status: "claimed" })
+    .eq("id", item.id)
+    .eq("status", "available")
+    .select("id")
+    .maybeSingle();
+  if (claim.error) throw new Error(claim.error.message);
+  if (!claim.data) {
+    throw new AgentFailure("This item has already been claimed by its owner.");
+  }
 
-  mustSave(
+  let handover: Handover;
+  let plan: Awaited<ReturnType<typeof planHandover>>;
+  let pin: string;
+  try {
+    await log(
+      "Verifier Agent",
+      `Semantic match: ${graded.confidence}% — VERIFIED. Both answers match the sealed details. Unlocking item for the owner.`,
+    );
+    await log("Coordinator Agent", "Planning a safe handover spot, time, and desk PIN…", "running");
+    plan = await planHandover({
+      itemTitle: item.title,
+      foundAt: item.location,
+      ownerName: report.owner_name,
+      finderName: secret.finder_name,
+      localTime: input.localTime,
+    });
+    pin = generateHandoverPin();
+    handover = {
+      spot: plan.spot,
+      timeText: plan.time_text,
+      instructions: plan.instructions,
+      pin,
+    };
+
+    mustSave(
+      await supabaseAdmin
+        .from("matches")
+        .update({ attempts, status, handover: toJson(handover) })
+        .eq("id", match.id),
+    );
+    mustSave(
+      await supabaseAdmin.from("lost_reports").update({ status: "resolved" }).eq("id", report.id),
+    );
+  } catch (err) {
     await supabaseAdmin
-      .from("matches")
-      .update({ attempts, status, handover: toJson(handover) })
-      .eq("id", match.id),
-  );
-  mustSave(await supabaseAdmin.from("found_items").update({ status: "claimed" }).eq("id", item.id));
-  mustSave(
-    await supabaseAdmin.from("lost_reports").update({ status: "resolved" }).eq("id", report.id),
-  );
+      .from("found_items")
+      .update({ status: "available" })
+      .eq("id", item.id)
+      .eq("status", "claimed");
+    throw err;
+  }
 
   const meet = `Meet at ${handover.spot}, ${handover.timeText}`;
   const rows: Database["public"]["Tables"]["notifications"]["Insert"][] = [

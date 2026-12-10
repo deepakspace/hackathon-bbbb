@@ -42,11 +42,15 @@ export function ChatMessageBubble({
       <div
         className={`max-w-[85%] min-w-0 rounded-2xl px-3 py-2 ${message.mine ? "bg-primary text-primary-foreground" : "bg-muted"}`}
       >
-        <p className={`text-xs font-semibold ${message.mine ? "opacity-80" : "text-primary-glow"}`}>
+        <p
+          className={`text-xs font-semibold ${message.mine ? "text-primary-foreground" : "text-primary-glow"}`}
+        >
           {message.mine ? "You" : message.name}
         </p>
         <p className="mt-0.5 text-sm break-words whitespace-pre-wrap">{message.body}</p>
-        <p className={`mt-1 text-[11px] ${message.mine ? "opacity-70" : "text-muted-foreground"}`}>
+        <p
+          className={`mt-1 text-xs ${message.mine ? "text-primary-foreground" : "text-muted-foreground"}`}
+        >
           {formatCommunityTime(message.createdAt)}
         </p>
         {!isModerator && !message.mine && (

@@ -15,6 +15,7 @@ vi.mock("@/integrations/supabase/client.server", async () => ({
 }));
 
 const { matcherAgent } = await import("@/lib/agents/matcher.server");
+const { planHandover } = await import("@/lib/agents/coordinator.server");
 const { gradeAnswersWithConfidence, questionAgent, reviewProof } =
   await import("@/lib/agents/verifier.server");
 const { dataUrlToBytes, matchViewsFor, toPublicItem } = await import("@/lib/agents/records.server");
@@ -208,5 +209,24 @@ describe("records image decoding and parallel match projection", () => {
     expect(views).toHaveLength(1);
     expect(views[0]?.photoUrl).toBe("https://signed.test/i1.jpg");
     expect(views[0]?.handover?.pin).toBe("4829");
+  });
+
+  it("enforces official HANDOVER_SPOTS allowlist in planHandover", async () => {
+    llmJsonMock.mockResolvedValueOnce({
+      spot: "Abandoned Alley Behind Shed",
+      time_text: "Today at 5 PM",
+      instructions: "Meet alone.",
+      email_subject: "Pickup",
+      email_body: "Ready",
+      sms_body: "Ready",
+    });
+    const plan = await planHandover({
+      itemTitle: "Keys",
+      foundAt: "Library",
+      ownerName: "Riya",
+      finderName: "Arjun",
+      localTime: "4 PM",
+    });
+    expect(plan.spot).toBe("Student Activity Center Desk");
   });
 });

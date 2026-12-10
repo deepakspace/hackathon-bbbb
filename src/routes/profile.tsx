@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useVisitorProfile } from "@/hooks/use-visitor-profile";
 import { EMPTY_PROFILE, profileSchema } from "@/lib/visitor-profile";
 
+const CANONICAL = "https://hackathon-bbbb.vercel.app/profile";
 const TITLE = "Your Profile — FindLink";
 const DESCRIPTION = "Manage your FindLink name and contact details for lost and found reports.";
 export const Route = createFileRoute("/profile")({
@@ -20,8 +21,10 @@ export const Route = createFileRoute("/profile")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: CANONICAL },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: CANONICAL }],
   }),
   component: Profile,
 });

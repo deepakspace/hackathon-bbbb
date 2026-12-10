@@ -187,6 +187,7 @@ export function MatchCard({
                 src={match.photoUrl}
                 alt={`Finder's photo of ${match.item.title}`}
                 loading="lazy"
+                decoding="async"
                 className="max-h-72 w-full rounded-xl border border-border object-cover"
               />
             )}

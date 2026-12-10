@@ -60,10 +60,12 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   error: { label: "BLOCKED", cls: "border-agent-verifier/60 text-agent-verifier" },
 };
 
-function LogTime({ iso }: { iso: string }) {
-  const [text, setText] = useState("");
-  useEffect(() => setText(new Date(iso).toLocaleTimeString([], { hour12: false })), [iso]);
-  return <span className="shrink-0 text-[10px] text-feed-muted">{text}</span>;
+function LogTime({ iso, hydrated }: { iso: string; hydrated: boolean }) {
+  return (
+    <span className="shrink-0 text-[11px] tabular-nums text-feed-muted">
+      {hydrated ? new Date(iso).toLocaleTimeString([], { hour12: false }) : ""}
+    </span>
+  );
 }
 
 export function AgentFeed({
@@ -106,12 +108,21 @@ export function AgentFeed({
   const logs = useMemo(() => [...serverLogs, ...simLogs], [serverLogs, simLogs]);
   const sessionIds = useSessionLogIds(logs);
   const [internalScope, setInternalScope] = useState<"all" | "mine">("all");
+  const [showAll, setShowAll] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const scope = controlledScope ?? internalScope;
   const setScope = onScopeChange ?? setInternalScope;
-  const visibleLogs = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;
+  const visibleLogs = useMemo(() => {
+    const filtered = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;
+    return showAll ? filtered : filtered.slice(-30);
+  }, [logs, scope, sessionIds, showAll]);
+  const totalFilteredCount =
+    scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)).length : logs.length;
   const scroller = useRef<HTMLDivElement>(null);
   const last = logs[logs.length - 1];
   const activeAgent = last?.status === "running" ? last.agent : null;
+
+  useEffect(() => setHydrated(true), []);
 
   useEffect(() => {
     const el = scroller.current;
@@ -142,7 +153,7 @@ export function AgentFeed({
               data-tour="reset"
               disabled={!clientId || resetting.isPending}
               onClick={() => clientId && resetting.mutate({ data: { clientId } })}
-              className="ml-2 flex items-center gap-1 rounded border border-feed-border px-1.5 py-1 normal-case tracking-normal text-feed-foreground transition-colors hover:bg-feed-foreground/10 disabled:opacity-50"
+              className="ml-2 flex min-h-8 items-center gap-1 rounded border border-feed-border px-2 py-1 normal-case tracking-normal text-feed-foreground transition-colors hover:bg-feed-foreground/10 disabled:opacity-50"
             >
               <RotateCcw
                 className={cn("size-3", resetting.isPending && "animate-spin")}
@@ -232,6 +243,15 @@ export function AgentFeed({
         tabIndex={0}
         className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3"
       >
+        {totalFilteredCount > visibleLogs.length && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="min-h-8 w-full rounded-lg border border-feed-border bg-background/40 px-2.5 py-1 font-mono text-xs text-feed-muted transition-colors hover:text-feed-foreground"
+          >
+            Show {totalFilteredCount - visibleLogs.length} older entries
+          </button>
+        )}
         {visibleLogs.length === 0 ? (
           <p className="font-mono text-xs leading-relaxed text-feed-muted">
             {scope === "mine"
@@ -243,6 +263,7 @@ export function AgentFeed({
             const agent = AGENTS.find((a) => a.name === l.agent);
             const st = STATUS[l.status] ?? STATUS["success"];
             const mine = sessionIds.has(l.id);
+            const simulated = l.id < 0;
             return (
               <div
                 key={l.id}
@@ -259,14 +280,19 @@ export function AgentFeed({
                     [{l.agent}]
                   </span>
                   {mine && (
-                    <span className="rounded border border-session/40 bg-session/20 px-1 py-px text-[9px] font-semibold tracking-wider text-session">
+                    <span className="rounded border border-session/40 bg-session/20 px-1 py-px text-[10px] font-semibold tracking-wider text-session">
                       YOU
                     </span>
                   )}
-                  <LogTime iso={l.createdAt} />
+                  {simulated && (
+                    <span className="rounded border border-primary/40 bg-primary/15 px-1 py-px text-[10px] font-semibold tracking-wider text-primary-glow">
+                      SIMULATED
+                    </span>
+                  )}
+                  <LogTime iso={l.createdAt} hydrated={hydrated} />
                   <span
                     className={cn(
-                      "ml-auto shrink-0 rounded border px-1 py-px text-[9px] tracking-wider",
+                      "ml-auto shrink-0 rounded border px-1 py-px text-[10px] tracking-wider",
                       st?.cls,
                     )}
                   >

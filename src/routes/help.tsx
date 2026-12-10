@@ -64,6 +64,8 @@ const TIPS = [
   "Your reports stay in this browser, so come back on the same device.",
 ] as const;
 
+const CANONICAL = "https://hackathon-bbbb.vercel.app/help";
+
 export const Route = createFileRoute("/help")({
   head: () => ({
     meta: [
@@ -72,8 +74,10 @@ export const Route = createFileRoute("/help")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: CANONICAL },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: CANONICAL }],
   }),
   component: Help,
 });

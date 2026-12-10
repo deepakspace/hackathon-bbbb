@@ -31,6 +31,8 @@ const TITLE = "Community chat — FindLink";
 const DESCRIPTION =
   "An open chat for everyone using FindLink: ask if anyone has seen your item, share where you found something, and help each other.";
 
+const CANONICAL = "https://hackathon-bbbb.vercel.app/community";
+
 export const Route = createFileRoute("/community")({
   head: () => ({
     meta: [
@@ -39,8 +41,10 @@ export const Route = createFileRoute("/community")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: CANONICAL },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: CANONICAL }],
   }),
   component: Community,
 });
@@ -65,7 +69,9 @@ function Community() {
     queryKey: ["community", clientId],
     queryFn: () => load({ data: { clientId: clientId! } }),
     enabled: !!clientId,
-    refetchInterval: 3000,
+    staleTime: 2500,
+    refetchInterval: 4000,
+    refetchIntervalInBackground: false,
   });
   const list = messages.data?.messages ?? [];
   const lastId = list.at(-1)?.id;
@@ -138,6 +144,7 @@ function Community() {
     queryFn: () => loadReports({ data: { passcode: passcode! } }),
     enabled: !!passcode,
     refetchInterval: 10000,
+    refetchIntervalInBackground: false,
   });
 
   const flag = useMutation({

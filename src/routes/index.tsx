@@ -1,19 +1,16 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { Activity, CircleHelp, MessagesSquare, Play, UserRound } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
-import { AgentFeed } from "@/components/campus/AgentFeed";
 import { BrandLogo } from "@/components/campus/BrandLogo";
 import { CursorLight } from "@/components/campus/CursorLight";
 import { FoundBrowser } from "@/components/campus/FoundBrowser";
-import { JudgeWalkthrough } from "@/components/campus/JudgeWalkthrough";
+import { LostForm } from "@/components/campus/LostForm";
 import { MatchCard } from "@/components/campus/MatchCard";
 import { NotificationsBell } from "@/components/campus/NotificationsBell";
 import { RecentlyReturned } from "@/components/campus/RecentlyReturned";
-import { FoundForm, LostForm } from "@/components/campus/ReportForms";
-import { VerifyDialog } from "@/components/campus/VerifyDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,9 +25,35 @@ import { BASELINE_CAMPUS_STATS, displayCampusStats } from "@/lib/campus";
 import { agentLogsQuery, foundItemsQuery, myCasesQuery, statsQuery } from "@/lib/campus.queries";
 import { useSimulatedLogs, useSimulatedStats } from "@/lib/session-feed";
 
+const AgentFeed = lazy(() =>
+  import("@/components/campus/AgentFeed").then((m) => ({ default: m.AgentFeed })),
+);
+const FoundForm = lazy(() =>
+  import("@/components/campus/FoundForm").then((m) => ({ default: m.FoundForm })),
+);
+const JudgeWalkthrough = lazy(() =>
+  import("@/components/campus/JudgeWalkthrough").then((m) => ({ default: m.JudgeWalkthrough })),
+);
+const VerifyDialog = lazy(() =>
+  import("@/components/campus/VerifyDialog").then((m) => ({ default: m.VerifyDialog })),
+);
+
+const SITE_URL = "https://hackathon-bbbb.vercel.app/";
 const TITLE = "FindLink — AI Lost & Found";
 const DESCRIPTION =
   "Report a lost or found item on campus. Four AI agents match it, verify the real owner with secret questions and arrange a safe handover.";
+
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return desktop;
+}
 
 const searchSchema = z.object({
   q: z.string().optional(),
@@ -66,7 +89,23 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: TITLE },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: SITE_URL },
       { name: "twitter:card", content: "summary_large_image" },
+    ],
+    links: [{ rel: "canonical", href: SITE_URL }],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "WebApplication",
+          name: "FindLink",
+          url: SITE_URL,
+          applicationCategory: "UtilitiesApplication",
+          operatingSystem: "Any",
+          description: DESCRIPTION,
+        }),
+      },
     ],
   }),
   loader: async ({ context }) => {
@@ -101,14 +140,14 @@ export const Route = createFileRoute("/")({
   component: Index,
   errorComponent: IndexErrorFallback,
   notFoundComponent: () => (
-    <div className="p-6 text-center text-sm text-muted-foreground">Page not found.</div>
+    <main className="p-6 text-center text-sm text-muted-foreground">Page not found.</main>
   ),
 });
 
 function IndexErrorFallback({ reset }: { reset: () => void }) {
   const router = useRouter();
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
       <p className="text-sm text-muted-foreground">FindLink hit a temporary connection hiccup.</p>
       <Button
         onClick={() => {
@@ -118,12 +157,13 @@ function IndexErrorFallback({ reset }: { reset: () => void }) {
       >
         Try again
       </Button>
-    </div>
+    </main>
   );
 }
 
 function Index() {
   const clientId = useClientId();
+  const isDesktop = useIsDesktop();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { data: items } = useSuspenseQuery(foundItemsQuery);
@@ -319,27 +359,33 @@ function Index() {
               ].map((s) => (
                 <div
                   key={s.label}
-                  className="rounded-xl border border-border bg-card px-3 py-2 shadow-card"
+                  className="flex flex-col rounded-xl border border-border bg-card px-3 py-2 shadow-card"
                 >
+                  <dt className="order-2 text-xs text-muted-foreground">
+                    <span>{s.label}</span>
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">{s.sub}</span>
+                  </dt>
                   <dd
-                    className={`font-display text-xl font-bold ${
+                    className={`order-1 font-display text-xl font-bold ${
                       s.value === 0 ? "text-muted-foreground" : "text-primary"
                     }`}
                   >
                     {s.value}
                   </dd>
-                  <dt className="text-xs text-muted-foreground">{s.label}</dt>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground/85">{s.sub}</p>
                 </div>
               ))}
             </dl>
           </section>
 
-          <JudgeWalkthrough
-            open={judgeOpen}
-            runId={judgeRunId}
-            onClose={() => setJudgeOpen(false)}
-          />
+          {judgeOpen && (
+            <Suspense fallback={null}>
+              <JudgeWalkthrough
+                open={judgeOpen}
+                runId={judgeRunId}
+                onClose={() => setJudgeOpen(false)}
+              />
+            </Suspense>
+          )}
 
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="grid h-12 w-full grid-cols-2 rounded-2xl bg-secondary p-1">
@@ -383,7 +429,9 @@ function Index() {
             </TabsContent>
             <TabsContent value="found" className="mt-4">
               <div className="rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6">
-                <FoundForm clientId={clientId} />
+                <Suspense fallback={<p className="text-sm text-muted-foreground">Loading form…</p>}>
+                  <FoundForm clientId={clientId} />
+                </Suspense>
               </div>
             </TabsContent>
           </Tabs>
@@ -399,17 +447,21 @@ function Index() {
           <RecentlyReturned items={items} />
         </div>
 
-        <div className="hidden lg:sticky lg:top-[5.25rem] lg:block lg:self-start">
-          <AgentFeed
-            clientId={clientId}
-            scope={feedScope}
-            onScopeChange={setFeedScope}
-            onReset={() => {
-              setActiveSample(null);
-              setJudgeOpen(false);
-              setFeedScope("all");
-            }}
-          />
+        <div className="hidden lg:sticky lg:top-[5.25rem] lg:block lg:min-h-[32rem] lg:self-start">
+          {isDesktop && (
+            <Suspense fallback={null}>
+              <AgentFeed
+                clientId={clientId}
+                scope={feedScope}
+                onScopeChange={setFeedScope}
+                onReset={() => {
+                  setActiveSample(null);
+                  setJudgeOpen(false);
+                  setFeedScope("all");
+                }}
+              />
+            </Suspense>
+          )}
         </div>
       </main>
 
@@ -417,7 +469,6 @@ function Index() {
         <button
           type="button"
           onClick={() => setFeedOpen(true)}
-          aria-label="Open live agent feed"
           className="fixed inset-x-3 bottom-3 z-30 flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-primary/50 bg-feed/95 px-4 py-2.5 text-xs font-semibold text-feed-foreground shadow-lg backdrop-blur transition-colors hover:border-primary lg:hidden"
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -449,27 +500,33 @@ function Index() {
               Real-time activity from the Vision, Matcher, Verifier, and Coordinator agents.
             </DialogDescription>
           </DialogHeader>
-          <AgentFeed
-            clientId={clientId}
-            inDrawer
-            scope={feedScope}
-            onScopeChange={setFeedScope}
-            onReset={() => {
-              setActiveSample(null);
-              setJudgeOpen(false);
-              setFeedScope("all");
-            }}
-          />
+          {feedOpen && (
+            <Suspense fallback={null}>
+              <AgentFeed
+                clientId={clientId}
+                inDrawer
+                scope={feedScope}
+                onScopeChange={setFeedScope}
+                onReset={() => {
+                  setActiveSample(null);
+                  setJudgeOpen(false);
+                  setFeedScope("all");
+                }}
+              />
+            </Suspense>
+          )}
         </DialogContent>
       </Dialog>
 
       {verifying && clientId && (
-        <VerifyDialog
-          key={verifying.matchId}
-          match={verifying}
-          clientId={clientId}
-          onClose={() => setVerifyId(null)}
-        />
+        <Suspense fallback={null}>
+          <VerifyDialog
+            key={verifying.matchId}
+            match={verifying}
+            clientId={clientId}
+            onClose={() => setVerifyId(null)}
+          />
+        </Suspense>
       )}
     </div>
   );
