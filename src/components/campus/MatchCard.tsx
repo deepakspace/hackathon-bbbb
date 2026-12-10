@@ -17,8 +17,7 @@ import {
   ShieldCheck,
   ShieldX,
 } from "lucide-react";
-import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -40,7 +39,10 @@ import { useTrackAgentAction } from "@/lib/session-feed";
 import { cn } from "@/lib/utils";
 
 import { CategoryIcon, TimeAgo } from "./bits";
-import { LostPosterDialog } from "./LostPosterDialog";
+
+const LostPosterDialog = lazy(() =>
+  import("./LostPosterDialog").then((m) => ({ default: m.LostPosterDialog })),
+);
 
 const LEVEL_TONE: Record<SignalLevel, string> = {
   Strong: "bg-success/15 text-success",
@@ -60,13 +62,17 @@ export function HandoverPanel({ match }: { match: MatchView }) {
       spot: handover.spot,
       pin: handover.pin ?? null,
     });
-    void QRCode.toDataURL(payload, {
-      width: 160,
-      margin: 1,
-      color: { dark: "#111110", light: "#FEFCE8" },
-    }).then((url) => {
-      if (!cancelled) setQrUrl(url);
-    });
+    void import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(payload, {
+          width: 160,
+          margin: 1,
+          color: { dark: "#111110", light: "#FEFCE8" },
+        }),
+      )
+      .then((url) => {
+        if (!cancelled) setQrUrl(url);
+      });
     return () => {
       cancelled = true;
     };
@@ -246,12 +252,16 @@ export function MatchCard({
   onVerify: () => void;
 }) {
   const [posterOpen, setPosterOpen] = useState(false);
+  const headingId = useId();
   const verified = match.status === "verified";
   const locked = match.status === "locked";
   const claimedByOther = !verified && match.item.status !== "available";
   const ageNudge = itemAgeStatus(match.item.foundAt, match.item.status);
   return (
-    <article className="rounded-2xl border border-border bg-card p-5 shadow-card">
+    <article
+      aria-labelledby={headingId}
+      className="rounded-2xl border border-border bg-card p-5 shadow-card"
+    >
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-4">
         <div
           className={cn(
@@ -265,7 +275,7 @@ export function MatchCard({
         </div>
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">For your report: {match.lostTitle}</p>
-          <h3 className="mt-0.5 flex items-center gap-2 text-lg font-semibold">
+          <h3 id={headingId} className="mt-0.5 flex items-center gap-2 text-lg font-semibold">
             <CategoryIcon category={match.item.category} className="size-4 shrink-0 text-primary" />
             <span className="truncate">{match.item.title}</span>
           </h3>
@@ -424,14 +434,16 @@ export function MatchCard({
           </div>
         )}
       </div>
-      {typeof window !== "undefined" && (
-        <LostPosterDialog
-          open={posterOpen}
-          onClose={() => setPosterOpen(false)}
-          title={match.lostTitle}
-          location={match.item.location}
-          link={`${window.location.origin}/?q=${encodeURIComponent(match.lostTitle)}`}
-        />
+      {typeof window !== "undefined" && posterOpen && (
+        <Suspense fallback={null}>
+          <LostPosterDialog
+            open={posterOpen}
+            onClose={() => setPosterOpen(false)}
+            title={match.lostTitle}
+            location={match.item.location}
+            link={`${window.location.origin}/?q=${encodeURIComponent(match.lostTitle)}`}
+          />
+        </Suspense>
       )}
     </article>
   );

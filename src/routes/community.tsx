@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Ban, Flag, Send, ShieldAlert, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Ban, Flag, Send, ShieldAlert, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
-import { BrandLogo } from "@/components/campus/BrandLogo";
 import { CursorLight } from "@/components/campus/CursorLight";
+import { SubpageHeader } from "@/components/campus/SubpageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -209,20 +209,12 @@ function Community() {
   return (
     <div className="min-h-screen">
       <CursorLight />
-      <header className="border-b border-border bg-card/60">
-        <div className="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:flex sm:justify-between sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandLogo />
-            <span className="truncate font-display text-lg font-bold">FindLink</span>
-          </div>
-          <Button asChild variant="outline" size="icon" className="size-11 shrink-0">
-            <Link to="/" aria-label="Back to lost and found" title="Back to lost and found">
-              <ArrowLeft />
-            </Link>
-          </Button>
-        </div>
-      </header>
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+      <SubpageHeader maxWidth="max-w-3xl" />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-3xl px-4 py-6 focus:outline-none sm:px-6 sm:py-10"
+      >
         <p className="text-xs font-semibold text-primary-glow">COMMUNITY</p>
         <h1 className="mt-2 text-3xl font-bold">Community chat</h1>
         <p className="mt-2 text-sm text-muted-foreground">

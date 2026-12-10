@@ -1,5 +1,4 @@
 // Server-only: database helpers, read models and the demo reset shared by the pipelines.
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -17,6 +16,7 @@ import {
 } from "../campus";
 import { confirmationAllowed, reportEmail } from "../report-confirmation";
 import { sendReportConfirmation } from "../report-confirmation.server";
+import { createPublicSupabaseClient } from "../supabase-public.server";
 import { AgentFailure, log } from "./llm.server";
 import { readAttributes } from "./vision.server";
 
@@ -93,26 +93,6 @@ export async function reportConfirmation(event: {
   });
 }
 
-function publicClient() {
-  const url = import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"] || "";
-  const key =
-    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
-    process.env["SUPABASE_PUBLISHABLE_KEY"] ||
-    "";
-  return createClient<Database>(url, key, {
-    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`)
-          h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-}
-
 // ---------- mapping ----------
 
 export function toPublicItem(r: FoundRow): PublicFoundItem {
@@ -148,11 +128,20 @@ export async function signedPhoto(ref: string | null): Promise<string | null> {
   return data?.signedUrl ?? null;
 }
 
+const MAX_IMAGE_BYTES = 4_000_000;
+
 export function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; contentType: string } {
   const m = /^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(dataUrl);
   if (!m || !m[1] || !m[2])
     throw new AgentFailure("That photo could not be read. Please try another image.");
-  const bin = atob(m[2]);
+  let bin: string;
+  try {
+    bin = atob(m[2]);
+  } catch {
+    throw new AgentFailure("That photo could not be read. Please try another image.");
+  }
+  if (bin.length === 0 || bin.length > MAX_IMAGE_BYTES)
+    throw new AgentFailure("That photo is too large. Please choose a smaller image.");
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return { bytes, contentType: m[1] };
@@ -162,7 +151,7 @@ export function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; contentTyp
 
 export async function listFoundItems(): Promise<PublicFoundItem[]> {
   try {
-    const { data, error } = await publicClient().rpc("read_public_found_items");
+    const { data, error } = await createPublicSupabaseClient().rpc("read_public_found_items");
     if (error) throw new Error(error.message);
     return (data ?? []).map(toPublicItem);
   } catch (err) {
@@ -173,7 +162,7 @@ export async function listFoundItems(): Promise<PublicFoundItem[]> {
 
 export async function listAgentLogs(): Promise<AgentLog[]> {
   try {
-    const { data, error } = await publicClient().rpc("read_public_agent_logs");
+    const { data, error } = await createPublicSupabaseClient().rpc("read_public_agent_logs");
     if (error) throw new Error(error.message);
     return (data ?? [])
       .map((r) => ({
@@ -217,16 +206,30 @@ export async function matchViewsFor(clientId: string, reportId?: string): Promis
       .select("found_item_id, photo_ref, finder_name")
       .in("found_item_id", itemIds),
   ]);
-  const views: MatchView[] = [];
-  for (const m of matches) {
-    const item = items?.find((i) => i.id === m.found_item_id);
-    const report = reports.find((r) => r.id === m.lost_report_id);
-    if (!item || !report) continue;
+  const itemById = new Map((items ?? []).map((i) => [i.id, i]));
+  const reportById = new Map(reports.map((r) => [r.id, r]));
+  const secretByItemId = new Map((secrets ?? []).map((s) => [s.found_item_id, s]));
+
+  const rows = matches.flatMap((m) => {
+    const item = itemById.get(m.found_item_id);
+    const report = reportById.get(m.lost_report_id);
+    return item && report ? [{ m, item, report }] : [];
+  });
+
+  const photoUrls = await Promise.all(
+    rows.map(({ m }) => {
+      if (m.status !== "verified") return Promise.resolve(null);
+      const ref = secretByItemId.get(m.found_item_id)?.photo_ref ?? null;
+      return signedPhoto(ref);
+    }),
+  );
+
+  return rows.map(({ m, item, report }, idx) => {
     const verified = m.status === "verified";
-    const secret = secrets?.find((s) => s.found_item_id === m.found_item_id);
+    const secret = secretByItemId.get(m.found_item_id);
     const bd = storedBreakdown.safeParse(m.breakdown);
     const ho = storedHandover.safeParse(m.handover);
-    views.push({
+    return {
       matchId: m.id,
       confidence: m.confidence,
       reasoning: m.reasoning,
@@ -237,11 +240,10 @@ export async function matchViewsFor(clientId: string, reportId?: string): Promis
       item: toPublicItem(item),
       // Private fields are only released once ownership is verified.
       handover: verified && ho.success ? ho.data : null,
-      photoUrl: verified ? await signedPhoto(secret?.photo_ref ?? null) : null,
+      photoUrl: photoUrls[idx] ?? null,
       finderName: verified ? (secret?.finder_name ?? null) : null,
-    });
-  }
-  return views;
+    };
+  });
 }
 
 export async function ownedMatch(matchId: string, clientId: string) {

@@ -1,7 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
-
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import type { Database } from "@/integrations/supabase/types";
 
 import {
   canPostChat,
@@ -14,34 +11,15 @@ import {
   type ChatFeed,
   type ChatInput,
 } from "./community";
+import { createPublicSupabaseClient } from "./supabase-public.server";
 
 export type ChatResult = { ok: true } | { ok: false; error: string };
-
-function publicClient() {
-  const url = import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"] || "";
-  const key =
-    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
-    process.env["SUPABASE_PUBLISHABLE_KEY"] ||
-    "";
-  return createClient<Database>(url, key, {
-    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`)
-          h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
-}
 
 /** Latest messages, oldest first, plus how many people posted recently. Never returns who sent a message, only whether the caller did. */
 export async function listChatMessages(clientId: string): Promise<ChatFeed> {
   const since = new Date(Date.now() - CHAT_ACTIVE_HOURS * 3_600_000).toISOString();
   const [feed, recent] = await Promise.all([
-    publicClient().rpc("read_community_messages", { p_client: clientId }),
+    createPublicSupabaseClient().rpc("read_community_messages", { p_client: clientId }),
     supabaseAdmin
       .from("community_messages")
       .select("client_id")

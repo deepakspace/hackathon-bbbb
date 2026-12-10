@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, CheckCircle2, Lightbulb, MapPin, Send } from "lucide-react";
+import { CheckCircle2, Lightbulb, MapPin, Send } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { BrandLogo } from "@/components/campus/BrandLogo";
 import { CursorLight } from "@/components/campus/CursorLight";
+import { SubpageHeader } from "@/components/campus/SubpageHeader";
 import {
   Accordion,
   AccordionContent,
@@ -116,20 +116,12 @@ function Help() {
   return (
     <div className="min-h-screen">
       <CursorLight />
-      <header className="border-b border-border bg-card/60">
-        <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:flex sm:justify-between sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandLogo />
-            <span className="truncate font-display text-lg font-bold">FindLink</span>
-          </div>
-          <Button asChild variant="outline" size="icon" className="size-11 shrink-0">
-            <Link to="/" aria-label="Back to lost and found" title="Back to lost and found">
-              <ArrowLeft />
-            </Link>
-          </Button>
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+      <SubpageHeader />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-5xl px-4 py-6 focus:outline-none sm:px-6 sm:py-10"
+      >
         <p className="text-xs font-semibold text-primary-glow">SUPPORT</p>
         <h1 className="mt-2 text-3xl font-bold">Help &amp; feedback</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -157,7 +149,7 @@ function Help() {
             <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4">
               <MapPin className="mt-0.5 size-5 shrink-0 text-primary-glow" aria-hidden />
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold">Need help in person?</h3>
+                <h2 className="text-sm font-semibold">Need help in person?</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Visit the Security Office (Main Gate) help desk with your student ID.
                 </p>
@@ -232,6 +224,7 @@ function Help() {
                   />
                   <p
                     id="feedback-message-note"
+                    role={messageError ? "alert" : undefined}
                     className={`mt-1.5 text-xs ${messageError ? "text-destructive" : "text-muted-foreground"}`}
                   >
                     {messageError ?? `${message.trim().length} of ${FEEDBACK_MAX} characters`}

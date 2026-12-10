@@ -1,31 +1,19 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import {
-  Activity,
-  CircleCheck,
-  CircleHelp,
-  Clock,
-  KeyRound,
-  Lock,
-  MapPin,
-  MessagesSquare,
-  Play,
-  Search,
-  UserRound,
-} from "lucide-react";
+import { Activity, CircleHelp, MessagesSquare, Play, UserRound } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
 import { AgentFeed } from "@/components/campus/AgentFeed";
 import { BrandLogo } from "@/components/campus/BrandLogo";
 import { CursorLight } from "@/components/campus/CursorLight";
+import { FoundBrowser } from "@/components/campus/FoundBrowser";
 import { JudgeWalkthrough } from "@/components/campus/JudgeWalkthrough";
-import { CategoryIcon, TimeAgo } from "@/components/campus/bits";
-import { MatchCard, SEALED_NOTE } from "@/components/campus/MatchCard";
+import { MatchCard } from "@/components/campus/MatchCard";
 import { NotificationsBell } from "@/components/campus/NotificationsBell";
+import { RecentlyReturned } from "@/components/campus/RecentlyReturned";
 import { FoundForm, LostForm } from "@/components/campus/ReportForms";
 import { VerifyDialog } from "@/components/campus/VerifyDialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,26 +22,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  DEMO_RETURNED_SHOWCASE,
-  LOCATIONS,
-  displayCampusStats,
-  itemAgeStatus,
-  itemStatusLabel,
-  type PublicFoundItem,
-} from "@/lib/campus";
 import { useClientId } from "@/hooks/use-client-id";
-import { useSimulatedLogs } from "@/lib/session-feed";
 import { agentLogsQuery, foundItemsQuery, myCasesQuery, statsQuery } from "@/lib/campus.queries";
+import { useSimulatedLogs } from "@/lib/session-feed";
 
 const TITLE = "FindLink — AI Lost & Found";
 const DESCRIPTION =
@@ -151,12 +123,13 @@ function IndexErrorFallback({ reset }: { reset: () => void }) {
 
 function Index() {
   const clientId = useClientId();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { data: items } = useSuspenseQuery(foundItemsQuery);
-  const { data: rawStats } = useSuspenseQuery(statsQuery);
+  const { data: stats } = useSuspenseQuery(statsQuery);
   const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
   const simLogs = useSimulatedLogs();
   const logs = [...serverLogs, ...simLogs];
-  const stats = displayCampusStats(rawStats);
   const cases = useQuery({ ...myCasesQuery(clientId ?? ""), enabled: clientId !== null });
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [tab, setTab] = useState("lost");
@@ -171,9 +144,28 @@ function Index() {
   const lastLog = logs[logs.length - 1];
   const activeAgent = lastLog?.status === "running" ? lastLog.agent : null;
 
+  function setFilter(key: "q" | "place" | "type", value: string) {
+    void navigate({
+      to: ".",
+      replace: true,
+      resetScroll: false,
+      search: (prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return value && value !== "all" ? { ...next, [key]: value } : next;
+      },
+    });
+  }
+
   return (
     <div className="min-h-screen">
       <CursorLight />
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur">
         <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -185,7 +177,10 @@ function Index() {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <nav
+            aria-label="Primary navigation"
+            className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+          >
             <Button asChild variant="outline" size="icon" className="size-11">
               <Link to="/community" aria-label="Community chat" title="Community chat">
                 <MessagesSquare className="size-4" />
@@ -202,11 +197,15 @@ function Index() {
               </Link>
             </Button>
             <NotificationsBell notes={notes} loaded={cases.isSuccess} />
-          </div>
+          </nav>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-5 px-4 pb-24 pt-3.5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:py-4">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto grid max-w-7xl gap-5 px-4 pb-24 pt-3.5 focus:outline-none sm:px-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:py-4"
+      >
         <div className="min-w-0 space-y-4 sm:space-y-5">
           <section className="overflow-hidden rounded-2xl bg-hero-gradient p-4 text-hero-foreground shadow-card sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -289,18 +288,16 @@ function Index() {
               ].map((s) => (
                 <div
                   key={s.label}
-                  className={`rounded-xl border border-border bg-card px-3 py-2 shadow-card transition-opacity ${
-                    s.value === 0 ? "opacity-70" : ""
-                  }`}
+                  className="rounded-xl border border-border bg-card px-3 py-2 shadow-card"
                 >
                   <dd
                     className={`font-display text-xl font-bold ${
-                      s.value === 0 ? "text-muted-foreground/70" : "text-primary"
+                      s.value === 0 ? "text-muted-foreground" : "text-primary"
                     }`}
                   >
                     {s.value}
                   </dd>
-                  <dt className="text-[11px] text-muted-foreground">{s.label}</dt>
+                  <dt className="text-xs text-muted-foreground">{s.label}</dt>
                 </div>
               ))}
             </dl>
@@ -359,7 +356,14 @@ function Index() {
             </TabsContent>
           </Tabs>
 
-          <FoundBrowser items={items} highlightSample={activeSample} />
+          <FoundBrowser
+            items={items}
+            q={search.q ?? ""}
+            place={search.place}
+            type={search.type}
+            onFilter={setFilter}
+            highlightSample={activeSample}
+          />
           <RecentlyReturned items={items} />
         </div>
 
@@ -410,7 +414,14 @@ function Index() {
               Real-time activity from the Vision, Matcher, Verifier, and Coordinator agents.
             </DialogDescription>
           </DialogHeader>
-          <AgentFeed clientId={clientId} inDrawer onReset={() => setActiveSample(null)} />
+          <AgentFeed
+            clientId={clientId}
+            inDrawer
+            onReset={() => {
+              setActiveSample(null);
+              setJudgeOpen(false);
+            }}
+          />
         </DialogContent>
       </Dialog>
 
@@ -423,236 +434,5 @@ function Index() {
         />
       )}
     </div>
-  );
-}
-
-function RecentlyReturned({ items }: { items: PublicFoundItem[] }) {
-  const realReturned = items.filter((it) => it.status === "returned").slice(0, 5);
-  const showcaseNeeded = Math.max(0, 4 - realReturned.length);
-  const demoEntries = DEMO_RETURNED_SHOWCASE.slice(0, showcaseNeeded);
-  return (
-    <section
-      aria-labelledby="returned-heading"
-      className="rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="returned-heading" className="text-xl font-semibold">
-          Recently returned
-        </h2>
-        <span className="text-xs text-muted-foreground">
-          {realReturned.length + demoEntries.length} completed handovers
-        </span>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Items whose verified owner confirmed collection via Desk PIN or Campus Pass.
-      </p>
-      <ul className="mt-4 divide-y divide-border">
-        {realReturned.map((it) => (
-          <li
-            key={it.id}
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
-          >
-            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{it.title}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                Found at {it.location} · verified &amp; collected
-              </p>
-            </div>
-            <Badge
-              variant="outline"
-              className="border-success/40 bg-success/10 text-[10px] text-success"
-            >
-              Returned
-            </Badge>
-          </li>
-        ))}
-        {demoEntries.map((d) => (
-          <li
-            key={d.id}
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
-          >
-            <CircleCheck className="size-5 shrink-0 text-success" aria-hidden />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{d.title}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                Found at {d.location} · {d.returnedAgo}
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-              <KeyRound className="size-3 text-success" aria-hidden /> PIN {d.pin}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-const ALL = "all";
-
-function FoundBrowser({
-  items,
-  highlightSample,
-}: {
-  items: PublicFoundItem[];
-  highlightSample: { label: string; needle: string } | null;
-}) {
-  const search = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const q = search.q ?? "";
-  const types = [...new Set(items.map((i) => i.category))].sort();
-
-  function setFilter(key: "q" | "place" | "type", value: string) {
-    void navigate({
-      to: ".",
-      replace: true,
-      resetScroll: false,
-      search: (prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return value && value !== ALL ? { ...next, [key]: value } : next;
-      },
-    });
-  }
-
-  const needle = q.trim().toLowerCase();
-  const shown = items.filter(
-    (it) =>
-      (!search.place || it.location === search.place) &&
-      (!search.type || it.category === search.type) &&
-      (!needle ||
-        `${it.title} ${it.publicDescription} ${it.category} ${it.brand ?? ""} ${it.location}`
-          .toLowerCase()
-          .includes(needle)),
-  );
-
-  return (
-    <section aria-labelledby="found-heading">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h2 id="found-heading" className="text-xl font-semibold">
-          Recently found on campus
-        </h2>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="size-3.5" aria-hidden /> Photos and identifying details stay sealed
-        </p>
-      </div>
-      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{SEALED_NOTE}</p>
-      <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem_11rem]">
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            value={q}
-            onChange={(e) => setFilter("q", e.target.value)}
-            placeholder="Search found items"
-            aria-label="Search found items"
-            className="h-11 bg-card pl-9"
-          />
-        </div>
-        <Select value={search.place ?? ALL} onValueChange={(v) => setFilter("place", v)}>
-          <SelectTrigger aria-label="Filter by place" className="h-11 bg-card">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All places</SelectItem>
-            {LOCATIONS.map((l) => (
-              <SelectItem key={l} value={l}>
-                {l}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={search.type ?? ALL} onValueChange={(v) => setFilter("type", v)}>
-          <SelectTrigger aria-label="Filter by type" className="h-11 bg-card">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All types</SelectItem>
-            {types.map((t) => (
-              <SelectItem key={t} value={t}>
-                {t}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {shown.length === 0 ? (
-        <p className="mt-4 rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No found items match these filters.
-        </p>
-      ) : (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map((it) => {
-            const ageNudge = itemAgeStatus(it.foundAt, it.status);
-            const matchesSample =
-              highlightSample !== null &&
-              `${it.title} ${it.publicDescription} ${it.category}`
-                .toLowerCase()
-                .includes(highlightSample.needle);
-            return (
-              <li
-                key={it.id}
-                className={`rounded-2xl border bg-card p-4 transition-shadow hover:shadow-card ${
-                  matchesSample
-                    ? "border-primary bg-primary/5 ring-1 ring-primary/50"
-                    : "border-border"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <CategoryIcon category={it.category} className="size-5" />
-                  </span>
-                  <div className="flex flex-wrap items-center justify-end gap-1">
-                    {matchesSample && (
-                      <Badge className="bg-primary text-[10px] text-primary-foreground">
-                        Matches {highlightSample.label}
-                      </Badge>
-                    )}
-                    <Badge
-                      variant="outline"
-                      className={
-                        it.status === "available"
-                          ? "border-accent bg-accent/20 text-accent"
-                          : it.status === "returned"
-                            ? "border-success/40 bg-success/10 text-success"
-                            : "border-border bg-muted text-muted-foreground"
-                      }
-                    >
-                      {itemStatusLabel(it.status)}
-                    </Badge>
-                  </div>
-                </div>
-                <h3 className="mt-3 truncate font-semibold">{it.title}</h3>
-                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                  {it.publicDescription}
-                </p>
-                <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="size-3.5" aria-hidden /> {it.location}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="size-3.5" aria-hidden /> <TimeAgo iso={it.foundAt} />
-                  </span>
-                </p>
-                {ageNudge && (
-                  <p
-                    className={`mt-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                      ageNudge.urgent
-                        ? "border-destructive/40 bg-destructive/10 text-destructive"
-                        : "border-agent-matcher/40 bg-agent-matcher/10 text-agent-matcher"
-                    }`}
-                  >
-                    {ageNudge.label}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
   );
 }

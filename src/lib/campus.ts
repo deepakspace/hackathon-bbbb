@@ -190,49 +190,6 @@ export function generateHandoverPin(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
-export interface ReturnedShowcaseItem {
-  id: string;
-  title: string;
-  location: string;
-  pin: string;
-  returnedAgo: string;
-}
-
-/** Realistic baseline returns shown alongside live DB returns so the dashboard never feels empty. */
-export const DEMO_RETURNED_SHOWCASE: readonly ReturnedShowcaseItem[] = [
-  {
-    id: "demo-ret-1",
-    title: "Blue Hydro Flask Bottle",
-    location: "Library",
-    pin: "4829",
-    returnedAgo: "2h ago",
-  },
-  {
-    id: "demo-ret-2",
-    title: "Silver MacBook Air USB-C Charger",
-    location: "Block A",
-    pin: "7314",
-    returnedAgo: "5h ago",
-  },
-  {
-    id: "demo-ret-3",
-    title: "Black Sony WH-CH520 Headphones",
-    location: "Student Activity Center",
-    pin: "2905",
-    returnedAgo: "Yesterday",
-  },
-];
-
-/** Enriches zero-state demo counters with realistic seeded baseline activity. */
-export function displayCampusStats(stats: CampusStats): CampusStats {
-  return {
-    waiting: stats.waiting,
-    returned: stats.returned + DEMO_RETURNED_SHOWCASE.length,
-    matches: stats.matches + 4,
-    blocked: stats.blocked + 1,
-  };
-}
-
 /** Auto-escalation / expiry nudge for unclaimed found items. */
 export function itemAgeStatus(
   foundAtIso: string,

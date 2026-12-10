@@ -1,9 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Pencil, Save, UserRound, X } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
+import { Check, Pencil, Save, UserRound, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { CursorLight } from "@/components/campus/CursorLight";
-import { BrandLogo } from "@/components/campus/BrandLogo";
+import { SubpageHeader } from "@/components/campus/SubpageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,20 +62,12 @@ function Profile() {
   return (
     <div className="min-h-screen">
       <CursorLight />
-      <header className="border-b border-border bg-card/60">
-        <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:flex sm:justify-between sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandLogo />
-            <span className="truncate font-display text-lg font-bold">FindLink</span>
-          </div>
-          <Button asChild variant="outline" size="icon" className="size-11 shrink-0">
-            <Link to="/" aria-label="Back to lost and found" title="Back to lost and found">
-              <ArrowLeft />
-            </Link>
-          </Button>
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+      <SubpageHeader />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto max-w-5xl px-4 py-6 focus:outline-none sm:px-6 sm:py-10"
+      >
         <p className="text-xs font-semibold text-primary-glow">PERSONAL DETAILS</p>
         <h1 className="mt-2 text-3xl font-bold">Your profile</h1>
         <div className="mt-6 grid gap-6 md:mt-8 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-8">

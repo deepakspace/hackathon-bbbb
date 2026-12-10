@@ -191,7 +191,7 @@ export function AgentFeed({
               aria-pressed={scope === "mine"}
               onClick={() => setScope("mine")}
               className={cn(
-                "rounded-full px-2 py-0.5 transition-colors",
+                "min-h-7 rounded-full px-2.5 py-1 transition-colors",
                 scope === "mine"
                   ? "bg-session/20 font-semibold text-session"
                   : "text-feed-muted hover:text-feed-foreground",
@@ -204,7 +204,7 @@ export function AgentFeed({
               aria-pressed={scope === "all"}
               onClick={() => setScope("all")}
               className={cn(
-                "rounded-full px-2 py-0.5 transition-colors",
+                "min-h-7 rounded-full px-2.5 py-1 transition-colors",
                 scope === "all"
                   ? "bg-feed-foreground/15 font-semibold text-feed-foreground"
                   : "text-feed-muted hover:text-feed-foreground",
