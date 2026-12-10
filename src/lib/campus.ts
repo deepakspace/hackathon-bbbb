@@ -256,3 +256,6 @@ export function canSubmitReport(recentReports: number): boolean {
 export function reportLimitMessage(): string {
   return `You have reached the limit of ${REPORTS_PER_HOUR} reports per hour. Please try again later.`;
 }
+
+export const SEALED_NOTE =
+  "Sealed until ownership is proven: the finder's photo, serial and ID numbers, stickers, engravings and other marks, and the handover spot. The 2 secret questions are written from those hidden details, so only the real owner can answer them.";

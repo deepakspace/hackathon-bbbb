@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Ban, Flag, Send, ShieldAlert, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Send, ShieldAlert, Users } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
+import { ChatMessageBubble, ModeratorPanel } from "@/components/campus/CommunityPanels";
 import { CursorLight } from "@/components/campus/CursorLight";
 import { SubpageHeader } from "@/components/campus/SubpageHeader";
 import { Button } from "@/components/ui/button";
@@ -45,15 +46,6 @@ export const Route = createFileRoute("/community")({
 });
 
 const MOD_KEY = "findlink-moderator";
-
-function timeLabel(iso: string) {
-  return new Date(iso).toLocaleString([], {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function Community() {
   const clientId = useClientId();
@@ -99,9 +91,10 @@ function Community() {
   const block = useServerFn(blockSender);
   const unblock = useServerFn(unblockSender);
   const loadBlocked = useServerFn(getBlockedSenders);
+  const loadReports = useServerFn(getReportCounts);
+  const report = useServerFn(reportMessage);
   const [passcode, setPasscode] = useState<string | null>(null);
-  const [passcodeInput, setPasscodeInput] = useState("");
-  const [modOpen, setModOpen] = useState(false);
+  const [reported, setReported] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -130,8 +123,6 @@ function Community() {
         /* storage unavailable */
       }
       setPasscode(value);
-      setPasscodeInput("");
-      setModOpen(false);
     },
     onError: () => toast.error("That did not work. Please try again."),
   });
@@ -142,7 +133,6 @@ function Community() {
     enabled: !!passcode,
   });
 
-  const loadReports = useServerFn(getReportCounts);
   const reports = useQuery({
     queryKey: ["community-reports", passcode],
     queryFn: () => loadReports({ data: { passcode: passcode! } }),
@@ -150,9 +140,6 @@ function Community() {
     refetchInterval: 10000,
   });
 
-  // Reporting: any visitor can flag someone else's message for the moderator.
-  const report = useServerFn(reportMessage);
-  const [reported, setReported] = useState<string[]>([]);
   const flag = useMutation({
     mutationFn: (id: string) => report({ data: { clientId: clientId!, id } }),
     onSuccess: (result, id) => {
@@ -258,69 +245,18 @@ function Community() {
               </p>
             ) : (
               list.map((m) => (
-                <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[85%] min-w-0 rounded-2xl px-3 py-2 ${m.mine ? "bg-primary text-primary-foreground" : "bg-muted"}`}
-                  >
-                    <p
-                      className={`text-xs font-semibold ${m.mine ? "opacity-80" : "text-primary-glow"}`}
-                    >
-                      {m.mine ? "You" : m.name}
-                    </p>
-                    <p className="mt-0.5 text-sm break-words whitespace-pre-wrap">{m.body}</p>
-                    <p
-                      className={`mt-1 text-[11px] ${m.mine ? "opacity-70" : "text-muted-foreground"}`}
-                    >
-                      {timeLabel(m.createdAt)}
-                    </p>
-                    {!passcode && !m.mine && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="mt-1 -ml-2 h-9 text-xs text-muted-foreground"
-                        disabled={!clientId || flag.isPending || reported.includes(m.id)}
-                        onClick={() => flag.mutate(m.id)}
-                      >
-                        <Flag /> {reported.includes(m.id) ? "Reported" : "Report"}
-                      </Button>
-                    )}
-                    {passcode && (reports.data?.[m.id] ?? 0) > 0 && (
-                      <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                        <Flag className="size-3" aria-hidden /> Reported by {reports.data?.[m.id]}
-                      </p>
-                    )}
-                    {passcode && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          disabled={moderate.isPending}
-                          onClick={() => moderate.mutate({ kind: "remove", id: m.id })}
-                        >
-                          <Trash2 /> Remove
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="destructive"
-                          disabled={moderate.isPending}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                `Block ${m.mine ? "yourself" : m.name} and remove all their messages?`,
-                              )
-                            )
-                              moderate.mutate({ kind: "block", id: m.id });
-                          }}
-                        >
-                          <Ban /> Block sender
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <ChatMessageBubble
+                  key={m.id}
+                  message={m}
+                  isModerator={Boolean(passcode)}
+                  reportCount={reports.data?.[m.id] ?? 0}
+                  reportedByMe={reported.includes(m.id)}
+                  canFlag={Boolean(clientId)}
+                  flagPending={flag.isPending}
+                  moderatePending={moderate.isPending}
+                  onReport={(id) => flag.mutate(id)}
+                  onModerate={(action) => moderate.mutate(action)}
+                />
               ))
             )}
           </div>
@@ -373,95 +309,16 @@ function Community() {
           </form>
         </section>
 
-        <section
-          aria-labelledby="mod-heading"
-          className="mt-6 rounded-xl border border-border bg-card p-3 sm:p-4"
-        >
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <h2 id="mod-heading" className="flex min-w-0 items-center gap-2 text-sm font-semibold">
-              <ShieldCheck className="size-4 shrink-0 text-primary-glow" aria-hidden />
-              <span className="truncate">{passcode ? "Moderator mode is on" : "Moderator"}</span>
-            </h2>
-            {passcode ? (
-              <Button type="button" variant="outline" size="sm" onClick={leaveModerator}>
-                Leave moderator mode
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-expanded={modOpen}
-                onClick={() => setModOpen((v) => !v)}
-              >
-                Moderator sign-in
-              </Button>
-            )}
-          </div>
-          {!passcode && modOpen && (
-            <form
-              className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (passcodeInput) unlock.mutate(passcodeInput);
-              }}
-            >
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="mod-passcode">Moderator passcode</Label>
-                <Input
-                  id="mod-passcode"
-                  type="password"
-                  value={passcodeInput}
-                  onChange={(e) => setPasscodeInput(e.target.value)}
-                  autoComplete="off"
-                  className="h-11"
-                />
-              </div>
-              <Button type="submit" className="h-11" disabled={!passcodeInput || unlock.isPending}>
-                Unlock
-              </Button>
-            </form>
-          )}
-          {passcode && (
-            <div className="mt-3">
-              <p className="text-sm text-muted-foreground">
-                Use Remove or Block sender on any message above. Messages that visitors reported are
-                marked. Blocking also removes everything that person posted.
-              </p>
-              <h3 className="mt-4 text-sm font-semibold">Blocked senders</h3>
-              {blocked.data && blocked.data.length > 0 ? (
-                <ul className="mt-2 space-y-2">
-                  {blocked.data.map((b) => (
-                    <li
-                      key={b.id}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg bg-muted px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{b.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Blocked {timeLabel(b.createdAt)}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={moderate.isPending}
-                        onClick={() => moderate.mutate({ kind: "unblock", id: b.id })}
-                      >
-                        Unblock
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {blocked.isPending ? "Loading…" : "No one is blocked."}
-                </p>
-              )}
-            </div>
-          )}
-        </section>
+        <ModeratorPanel
+          passcode={passcode}
+          unlockPending={unlock.isPending}
+          moderatePending={moderate.isPending}
+          blocked={blocked.data}
+          blockedLoading={blocked.isPending}
+          onUnlock={(val) => unlock.mutate(val)}
+          onLeave={leaveModerator}
+          onUnblock={(id) => moderate.mutate({ kind: "unblock", id })}
+        />
       </main>
     </div>
   );

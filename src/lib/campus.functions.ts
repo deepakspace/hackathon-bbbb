@@ -37,33 +37,33 @@ export const getFoundItems = createServerFn({ method: "GET" }).handler(() => lis
 export const getAgentLogs = createServerFn({ method: "GET" }).handler(() => listAgentLogs());
 
 export const getMyCases = createServerFn({ method: "GET" })
-  .inputValidator((d) => visitorSchema.parse(d))
+  .validator((d) => visitorSchema.parse(d))
   .handler(({ data }) => myCases(data.clientId));
 
 export const submitFound = createServerFn({ method: "POST" })
-  .inputValidator((d) => foundReportSchema.parse(d))
+  .validator((d) => foundReportSchema.parse(d))
   .handler(({ data }) => run(() => reportFound(data)));
 
 export const submitLost = createServerFn({ method: "POST" })
-  .inputValidator((d) => lostReportSchema.parse(d))
+  .validator((d) => lostReportSchema.parse(d))
   .handler(({ data }) => run(() => reportLost(data)));
 
 export const beginVerification = createServerFn({ method: "POST" })
-  .inputValidator((d) => matchActionSchema.parse(d))
+  .validator((d) => matchActionSchema.parse(d))
   .handler(({ data }) =>
     run(() => startVerification(data.matchId, data.clientId, data.deviceHash)),
   );
 
 export const answerVerification = createServerFn({ method: "POST" })
-  .inputValidator((d) => verificationAnswerSchema.parse(d))
+  .validator((d) => verificationAnswerSchema.parse(d))
   .handler(({ data }) => run(() => gradeVerification(data)));
 
 export const confirmReturned = createServerFn({ method: "POST" })
-  .inputValidator((d) => matchActionSchema.parse(d))
+  .validator((d) => matchActionSchema.parse(d))
   .handler(({ data }) => run(() => markReturned(data.matchId, data.clientId, data.pin)));
 
 export const getStats = createServerFn({ method: "GET" }).handler(() => campusStats());
 
 export const resetMyDemo = createServerFn({ method: "POST" })
-  .inputValidator((d) => visitorSchema.parse(d))
+  .validator((d) => visitorSchema.parse(d))
   .handler(({ data }) => run(() => resetVisitor(data.clientId)));

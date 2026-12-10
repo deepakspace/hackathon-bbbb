@@ -10,9 +10,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { LOCATIONS, itemAgeStatus, itemStatusLabel, type PublicFoundItem } from "@/lib/campus";
+import {
+  LOCATIONS,
+  SEALED_NOTE,
+  itemAgeStatus,
+  itemStatusLabel,
+  type PublicFoundItem,
+} from "@/lib/campus";
 
-import { SEALED_NOTE } from "./MatchCard";
 import { CategoryIcon, TimeAgo } from "./bits";
 
 const ALL = "all";

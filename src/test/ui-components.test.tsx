@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@tanstack/react-start", () => ({
   useServerFn: () => vi.fn(async () => ({ ok: true, data: {} })),
   createServerFn: () => ({
+    validator: () => ({ handler: () => vi.fn() }),
     inputValidator: () => ({ handler: () => vi.fn() }),
     handler: () => vi.fn(),
   }),

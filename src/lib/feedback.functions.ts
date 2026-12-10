@@ -5,7 +5,7 @@ import { feedbackSchema } from "./feedback";
 import { saveFeedback, type FeedbackResult } from "./feedback.server";
 
 export const sendFeedback = createServerFn({ method: "POST" })
-  .inputValidator((d) => feedbackSchema.extend({ clientId: z.string().uuid() }).parse(d))
+  .validator((d) => feedbackSchema.extend({ clientId: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<FeedbackResult> => {
     try {
       const { clientId, ...input } = data;
