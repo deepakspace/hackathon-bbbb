@@ -24,6 +24,7 @@ const { FoundForm, LostForm } = await import("@/components/campus/ReportForms");
 const { MatchCard } = await import("@/components/campus/MatchCard");
 const { SubpageHeader } = await import("@/components/campus/SubpageHeader");
 const { JudgeWalkthrough } = await import("@/components/campus/JudgeWalkthrough");
+const { useSessionLogIds } = await import("@/lib/session-feed");
 
 function wrap(node: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -154,5 +155,26 @@ describe("Campus UI components & accessibility", () => {
     expect(screen.getByText(/1\. Vision \+ PII Shield/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Close Judge Mode simulation/i }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("stabilizes useSessionLogIds without infinite re-render when passed fresh log arrays", () => {
+    let renders = 0;
+    function Harness() {
+      renders += 1;
+      const freshLogs = [
+        {
+          id: 1,
+          agent: "Vision" as const,
+          status: "done" as const,
+          message: "Inspected photo",
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      const ids = useSessionLogIds(freshLogs);
+      return <span data-testid="count">{ids.size}</span>;
+    }
+    wrap(<Harness />);
+    expect(screen.getByTestId("count")).toHaveTextContent("0");
+    expect(renders).toBeLessThan(5);
   });
 });

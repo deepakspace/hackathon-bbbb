@@ -130,16 +130,25 @@ export function resetSessionFeedTracker() {
   notify();
 }
 
+function setsEqual(a: Set<number>, b: Set<number>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
 export function useSessionLogIds(logs: AgentLog[]): Set<number> {
   const [ids, setIds] = useState<Set<number>>(() => new Set(sessionIds));
 
   useEffect(() => {
     hydrate();
-    setIds(new Set(reconcileSessionLogs(logs)));
+    const next = reconcileSessionLogs(logs);
+    setIds((prev) => (setsEqual(prev, next) ? prev : new Set(next)));
   }, [logs]);
 
   useEffect(() => {
-    const onChange = () => setIds(new Set(sessionIds));
+    const onChange = () =>
+      setIds((prev) => (setsEqual(prev, sessionIds) ? prev : new Set(sessionIds)));
     listeners.add(onChange);
     return () => {
       listeners.delete(onChange);

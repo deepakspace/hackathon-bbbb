@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { resetMyDemo } from "@/lib/campus.functions";
@@ -99,7 +99,7 @@ export function AgentFeed({
   });
   const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
   const simLogs = useSimulatedLogs();
-  const logs = [...serverLogs, ...simLogs];
+  const logs = useMemo(() => [...serverLogs, ...simLogs], [serverLogs, simLogs]);
   const sessionIds = useSessionLogIds(logs);
   const [scope, setScope] = useState<"all" | "mine">("all");
   const visibleLogs = scope === "mine" ? logs.filter((l) => sessionIds.has(l.id)) : logs;

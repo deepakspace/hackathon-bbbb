@@ -1,7 +1,7 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { Activity, CircleHelp, MessagesSquare, Play, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 
 import { AgentFeed } from "@/components/campus/AgentFeed";
@@ -129,7 +129,7 @@ function Index() {
   const { data: stats } = useSuspenseQuery(statsQuery);
   const { data: serverLogs } = useSuspenseQuery(agentLogsQuery);
   const simLogs = useSimulatedLogs();
-  const logs = [...serverLogs, ...simLogs];
+  const logs = useMemo(() => [...serverLogs, ...simLogs], [serverLogs, simLogs]);
   const cases = useQuery({ ...myCasesQuery(clientId ?? ""), enabled: clientId !== null });
   const [verifyId, setVerifyId] = useState<string | null>(null);
   const [tab, setTab] = useState("lost");
