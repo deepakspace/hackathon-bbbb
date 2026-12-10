@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { template as lostReport } from "./lost-report-confirmation";
 import { template as foundReport } from "./found-report-confirmation";
+import { template as handoverReady } from "./handover-ready";
 
 export interface TemplateEntry {
   // Each template has its own props; `any` is the only type every component accepts.
@@ -24,4 +25,5 @@ export interface TemplateEntry {
 export const TEMPLATES: Record<string, TemplateEntry> = {
   "lost-report-confirmation": lostReport,
   "found-report-confirmation": foundReport,
+  "handover-ready": handoverReady,
 };

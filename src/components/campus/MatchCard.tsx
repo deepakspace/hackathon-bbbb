@@ -364,7 +364,7 @@ export function MatchCard({
           onClose={() => setPosterOpen(false)}
           title={match.lostTitle}
           location={match.item.location}
-          link={window.location.origin}
+          link={`${window.location.origin}/?q=${encodeURIComponent(match.lostTitle)}`}
         />
       )}
     </article>

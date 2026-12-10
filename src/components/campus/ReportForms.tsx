@@ -38,7 +38,7 @@ import {
   lostDescriptionProblem,
 } from "@/lib/campus";
 import { submitFound, submitLost } from "@/lib/campus.functions";
-import { prepareReportPhoto, type ImageSignals } from "@/lib/image";
+import { applyPrivacyPresetBlur, prepareReportPhoto, type ImageSignals } from "@/lib/image";
 import {
   confirmationBadge,
   confirmationMessage,
@@ -91,6 +91,24 @@ function PhotoPicker({
       onChange(prepared.dataUrl);
     } catch {
       toast.error("That photo could not be read. Please try another image.");
+    }
+  }
+  async function applyBlur(preset: "id-card" | "lockscreen") {
+    if (!value) return;
+    try {
+      const out = await applyPrivacyPresetBlur(value, preset);
+      const nextSignals: ImageSignals = {
+        hasExifCamera: meta.signals?.hasExifCamera ?? false,
+        softwareTag: meta.signals?.softwareTag ?? null,
+        likelyScreenshot: meta.signals?.likelyScreenshot ?? false,
+        piiRedacted: true,
+      };
+      const nextMeta = { signals: nextSignals, piiLabels: out.piiLabels };
+      setMeta(nextMeta);
+      onMetadata?.(nextMeta);
+      onChange(out.dataUrl);
+    } catch {
+      toast.error("Could not apply privacy blur to this image.");
     }
   }
   return (
@@ -162,10 +180,29 @@ function PhotoPicker({
               <X className="size-4" />
             </Button>
           </div>
-          {meta.piiLabels.length > 0 && (
+          {meta.piiLabels.length > 0 ? (
             <p className="text-xs text-success">
               Privacy shield blurred: {meta.piiLabels.join(", ")}.
             </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">ID card or phone screen?</span>
+              {(
+                [
+                  { preset: "id-card", label: "Blur ID details" },
+                  { preset: "lockscreen", label: "Blur lockscreen" },
+                ] as const
+              ).map(({ preset, label }) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => void applyBlur(preset)}
+                  className="rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[11px] font-medium hover:border-primary"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
           {meta.signals?.softwareTag && (
             <p className="text-xs text-agent-matcher">
@@ -652,7 +689,7 @@ function ConfirmationNotice(props: {
           onClose={() => setPosterOpen(false)}
           title={props.title}
           location={props.location}
-          link={window.location.origin}
+          link={`${window.location.origin}/?q=${encodeURIComponent(props.title)}`}
         />
       )}
     </div>

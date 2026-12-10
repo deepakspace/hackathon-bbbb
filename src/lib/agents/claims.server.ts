@@ -2,6 +2,8 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
 import {
+  ITEM_COOLDOWN_ATTEMPTS,
+  ITEM_COOLDOWN_MINUTES,
   MAX_VERIFY_ATTEMPTS,
   QUESTION_COUNT,
   canMarkReturned,
@@ -10,6 +12,7 @@ import {
   nextMatchStatus,
   type Handover,
 } from "../campus";
+import { sendHandoverEmail } from "../report-confirmation.server";
 import { planHandover } from "./coordinator.server";
 import { AgentFailure, log } from "./llm.server";
 import {
@@ -22,9 +25,28 @@ import {
 import { mustSave, ownedMatch, signedPhoto, toJson } from "./records.server";
 import { gradeAnswersWithConfidence, reviewProof, storedQuestions } from "./verifier.server";
 
+/** Enforces a DB-backed item cooldown across serverless isolates when recent claims fail repeatedly. */
+async function assertDbItemCooldown(foundItemId: string) {
+  assertItemCooldownClear(foundItemId);
+  const since = new Date(Date.now() - ITEM_COOLDOWN_MINUTES * 60_000).toISOString();
+  const { data } = await supabaseAdmin
+    .from("matches")
+    .select("attempts, status")
+    .eq("found_item_id", foundItemId)
+    .gte("created_at", since);
+  const recentFailed = (data ?? [])
+    .filter((m) => m.status !== "verified")
+    .reduce((sum, m) => sum + m.attempts, 0);
+  if (recentFailed >= ITEM_COOLDOWN_ATTEMPTS) {
+    throw new AgentFailure(
+      `This item is in a ${ITEM_COOLDOWN_MINUTES}-minute anti-fraud cooldown after repeated failed claims. Visit the Security Office help desk with your ID if you are the owner.`,
+    );
+  }
+}
+
 export async function startVerification(matchId: string, clientId: string, deviceHash?: string) {
   const { match } = await ownedMatch(matchId, clientId);
-  assertItemCooldownClear(match.found_item_id);
+  await assertDbItemCooldown(match.found_item_id);
   assertActorAllowed(verificationActorKey(deviceHash));
   const { data: secret } = await supabaseAdmin
     .from("found_item_secrets")
@@ -58,7 +80,7 @@ export async function gradeVerification(input: {
 }) {
   const { match, report } = await ownedMatch(input.matchId, input.clientId);
   const actorKey = verificationActorKey(input.deviceHash);
-  assertItemCooldownClear(match.found_item_id);
+  await assertDbItemCooldown(match.found_item_id);
   assertActorAllowed(actorKey);
   if (match.status === "verified") throw new AgentFailure("This item is already verified.");
   if (match.status !== "pending" || match.attempts >= MAX_VERIFY_ATTEMPTS)
@@ -202,7 +224,26 @@ export async function gradeVerification(input: {
     });
   }
   await supabaseAdmin.from("notifications").insert(rows);
-  await log("Coordinator Agent", `Match alert sent (in-app + email + SMS). Handover: ${meet}.`);
+  const emailStatus = await sendHandoverEmail({
+    matchId: match.id,
+    contact: report.owner_contact,
+    name: report.owner_name,
+    itemTitle: item.title,
+    spot: handover.spot,
+    timeText: handover.timeText,
+    instructions: handover.instructions,
+    pin,
+  });
+  const emailNote =
+    emailStatus === "sent"
+      ? "handover email sent"
+      : emailStatus === "pending"
+        ? "email pending domain verification"
+        : "in-app alert sent";
+  await log(
+    "Coordinator Agent",
+    `Match alert ready (${emailNote}, PIN ${pin}). Handover: ${meet}.`,
+  );
 
   return {
     verdict,

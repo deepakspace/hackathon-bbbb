@@ -9,8 +9,10 @@ import { resetDb, rowsOf } from "./fake-db";
 vi.mock("@/integrations/supabase/client.server", async () => ({
   supabaseAdmin: (await import("./fake-db")).fakeAdmin,
 }));
+const sendHandoverEmailMock = vi.hoisted(() => vi.fn(async () => "pending"));
 vi.mock("@/lib/report-confirmation.server", () => ({
   sendReportConfirmation: vi.fn(async () => "pending"),
+  sendHandoverEmail: sendHandoverEmailMock,
 }));
 
 type Call = { name: string; parts: { type: string; text?: string }[] };
@@ -129,6 +131,7 @@ async function matchedCase() {
 beforeEach(() => {
   resetDb();
   resetThrottleStateForTests();
+  sendHandoverEmailMock.mockClear();
   model.confidence = 88;
   model.calls = [];
   model.fail = null;
@@ -158,6 +161,15 @@ describe("recovery flow, start to finish", () => {
     const right = await answer(match.matchId, ["Red Heart", "rk"]);
     expect(right.verdict).toBe("verified");
     expect(right.confidence).toBe(100);
+    expect(sendHandoverEmailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        matchId: match.matchId,
+        pin: right.handover?.pin,
+      }),
+    );
+    expect(
+      rowsOf("agent_logs").some((l) => String(l["message"]).includes("Semantic match: 100%")),
+    ).toBe(true);
     expect(right.handover).toMatchObject({
       spot: "Library help desk",
       timeText: "Today at 4:00 PM",
@@ -281,5 +293,64 @@ describe("fraud and failure cases", () => {
     await expect(found()).rejects.toThrow("busy right now");
     expect(rowsOf("lost_reports")).toHaveLength(0);
     expect(rowsOf("found_items")).toHaveLength(0);
+  });
+
+  it("blocks AI-generated found photos before sealing any item", async () => {
+    await expect(
+      reportFound({
+        clientId: finder,
+        image: "data:image/jpeg;base64,AAAA",
+        note: "Found in hall",
+        location: "Canteen",
+        foundAt: "2026-12-10T09:00:00.000Z",
+        finderName: "Arjun",
+        finderContact: "",
+        imageSignals: {
+          hasExifCamera: false,
+          softwareTag: "Midjourney",
+          likelyScreenshot: false,
+        },
+      }),
+    ).rejects.toThrow("AI-generation metadata");
+    expect(rowsOf("found_items")).toHaveLength(0);
+  });
+
+  it("enforces DB-backed item cooldown across different visitor sessions", async () => {
+    const { match } = await matchedCase();
+    for (let i = 0; i < MAX_VERIFY_ATTEMPTS; i++) {
+      await answer(match.matchId, ["wrong", "wrong"], owner);
+    }
+
+    // Attacker creates a fresh visitor id and files another lost report for the same found item.
+    const secondReport = await reportLost({
+      clientId: stranger,
+      image: null,
+      description: "Black boAt earbuds case",
+      location: "Canteen",
+      lostAt: "2026-12-10T08:00:00.000Z",
+      ownerName: "Spoofed",
+      ownerContact: "",
+    });
+    const secondMatch = secondReport.matches[0];
+    if (!secondMatch) throw new Error("expected second match");
+    for (let i = 0; i < MAX_VERIFY_ATTEMPTS; i++) {
+      await answer(secondMatch.matchId, ["wrong", "wrong"], stranger);
+    }
+
+    // A third session is blocked immediately by the DB-backed 6-attempt item cooldown even after clearing in-memory cache.
+    resetThrottleStateForTests();
+    const thirdVisitor = "22222222-3333-4444-8555-666666666666";
+    const thirdReport = await reportLost({
+      clientId: thirdVisitor,
+      image: null,
+      description: "Black boAt earbuds case",
+      location: "Canteen",
+      lostAt: "2026-12-10T08:00:00.000Z",
+      ownerName: "Attacker3",
+      ownerContact: "",
+    });
+    const thirdMatch = thirdReport.matches[0];
+    if (!thirdMatch) throw new Error("expected third match");
+    await expect(startVerification(thirdMatch.matchId, thirdVisitor)).rejects.toThrow("cooldown");
   });
 });

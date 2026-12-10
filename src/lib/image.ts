@@ -195,6 +195,59 @@ export async function prepareReportPhoto(
   };
 }
 
+/** Applies a privacy blur preset ("id-card" or "lockscreen") onto an already-resized JPEG data URL. */
+export async function applyPrivacyPresetBlur(
+  dataUrl: string,
+  preset: "id-card" | "lockscreen",
+): Promise<{ dataUrl: string; piiLabels: string[] }> {
+  const img = new Image();
+  img.src = dataUrl;
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error("Could not load photo for redaction"));
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is not available");
+  ctx.drawImage(img, 0, 0);
+
+  const boxes: Box[] =
+    preset === "id-card"
+      ? [
+          {
+            x: canvas.width * 0.08,
+            y: canvas.height * 0.25,
+            w: canvas.width * 0.28,
+            h: canvas.height * 0.42,
+            label: "ID portrait",
+          },
+          {
+            x: canvas.width * 0.38,
+            y: canvas.height * 0.56,
+            w: canvas.width * 0.52,
+            h: canvas.height * 0.22,
+            label: "Roll / ID number",
+          },
+        ]
+      : [
+          {
+            x: canvas.width * 0.08,
+            y: canvas.height * 0.68,
+            w: canvas.width * 0.84,
+            h: canvas.height * 0.2,
+            label: "Notification / phone number",
+          },
+        ];
+
+  for (const box of boxes) blurRegion(ctx, box);
+  return {
+    dataUrl: canvas.toDataURL("image/jpeg", 0.82),
+    piiLabels: boxes.map((b) => b.label),
+  };
+}
+
 /** Browser only: shrink a chosen photo to a small JPEG data URL before upload. */
 export async function fileToJpegDataUrl(file: File, maxSide = 1024): Promise<string> {
   const prepared = await prepareReportPhoto(file, { autoRedactPii: false, maxSide });
